@@ -10,6 +10,8 @@
 
 namespace lattice {
 
+class StorageEngine;
+
 class Collection {
 public:
     Collection() = default;
@@ -21,6 +23,9 @@ public:
     const Document* find(const std::string& id) const;
     std::vector<SearchResult> search(const std::vector<float>& query,
                                      std::size_t top_k) const;
+
+    void save(const StorageEngine& engine, const std::string& path) const;
+    void load(const StorageEngine& engine, const std::string& path);
 
     std::size_t size() const noexcept;
     std::optional<std::size_t> dimension() const noexcept;

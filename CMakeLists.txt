@@ -10,6 +10,8 @@ add_library(lattice
     src/collection/collection.cpp
     src/distance/cosine_similarity.cpp
     src/search/flat_search.cpp
+    src/storage/binary_storage.cpp
+    src/storage/memory_storage.cpp
 )
 
 target_include_directories(lattice
@@ -28,3 +30,11 @@ add_executable(lattice_basic_test
 target_link_libraries(lattice_basic_test PRIVATE lattice)
 
 add_test(NAME lattice_basic_test COMMAND lattice_basic_test)
+
+add_executable(lattice_storage_test
+    tests/storage_test.cpp
+)
+
+target_link_libraries(lattice_storage_test PRIVATE lattice)
+
+add_test(NAME lattice_storage_test COMMAND lattice_storage_test)
