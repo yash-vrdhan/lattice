@@ -1,7 +1,7 @@
 // Lattice benchmark harness (T6/T8): drives the search engines directly.
 //
 //   lattice_bench --dataset synthetic --n 100000 --dim 128 --index flat
-//   lattice_bench --dataset fvecs --base data/sift/sift_base.fvecs \
+//   lattice_bench --dataset fvecs --base data/sift/sift_base.fvecs
 //                 --query data/sift/sift_query.fvecs --metric l2 --index both
 //
 // Single-threaded. Ground truth is recomputed with FlatSearch on the first n
