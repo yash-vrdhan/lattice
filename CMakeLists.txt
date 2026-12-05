@@ -10,7 +10,7 @@ add_library(lattice
     src/collection/collection.cpp
     src/distance/cosine_similarity.cpp
     src/distance/dot_product.cpp
-    src/distance/euclidian_distance.cpp
+    src/distance/euclidean_distance.cpp
     src/lattice/lattice.cpp
     src/search/flat_search.cpp
     src/storage/binary_storage.cpp

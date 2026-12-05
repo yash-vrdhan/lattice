@@ -16,7 +16,7 @@ benchmarks, no approximate index, no WebAssembly and no demo.
 |---|---|---|
 | Document | Done | id, `std::vector<float>` embedding, `Metadata` (`unordered_map<string,string>`) |
 | Collection | Done | insert, update, remove, find, search, save, load, size, dimension; rejects dimension mismatches |
-| Distance | Partial | CosineSimilarity works; `euclidian_distance.hpp` is misspelled |
+| Distance | Partial | CosineSimilarity works |
 | FlatSearch | Done, slow path | Builds a `SearchResult` (copying metadata) for every document, then `partial_sort` |
 | Storage | Done | `StorageEngine`, `MemoryStorage`, `BinaryStorage` (magic `LATC`, version 1) |
 | Tests | Thin | plain `assert`, which Release builds disable via `NDEBUG` |
@@ -26,7 +26,7 @@ benchmarks, no approximate index, no WebAssembly and no demo.
 Mismatches to fix first:
 
 - `architecture.md` describes a `SearchEngine` interface, but `Collection` holds a concrete `FlatSearch`. HNSW needs that interface.
-- `Readme.md` should be `README.md`; `euclidian` is misspelled.
+- `Readme.md` should be `README.md`.
 
 ## 2. The idea and product pitch
 
@@ -59,7 +59,7 @@ browser", "Z KB of WASM gzipped".
 
 | Priority | Item |
 |---|---|
-| Must | Repo hygiene: README.md, build/usage steps, licence, CI badge, rename euclidian → euclidean |
+| Must | Repo hygiene: README.md, build/usage steps, licence, CI badge |
 | Must | Real test framework that survives Release builds; run in CI |
 | Must | Fix FlatSearch: score first, bounded heap top-k, copy metadata only for winners |
 | Must | `SearchEngine` interface used by Collection |

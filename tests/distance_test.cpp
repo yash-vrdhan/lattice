@@ -6,7 +6,7 @@
 
 #include <lattice/distance/cosine_similarity.hpp>
 #include <lattice/distance/dot_product.hpp>
-#include <lattice/distance/euclidian_distance.hpp>
+#include <lattice/distance/euclidean_distance.hpp>
 
 namespace {
 

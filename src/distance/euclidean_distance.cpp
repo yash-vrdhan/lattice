@@ -1,4 +1,4 @@
-#include <lattice/distance/euclidian_distance.hpp>
+#include <lattice/distance/euclidean_distance.hpp>
 
 #include <cmath>
 #include <stdexcept>

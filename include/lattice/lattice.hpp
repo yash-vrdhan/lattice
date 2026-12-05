@@ -11,7 +11,7 @@
 #include <lattice/distance/cosine_similarity.hpp>
 #include <lattice/distance/distance_metric.hpp>
 #include <lattice/distance/dot_product.hpp>
-#include <lattice/distance/euclidian_distance.hpp>
+#include <lattice/distance/euclidean_distance.hpp>
 #include <lattice/document.hpp>
 #include <lattice/metadata.hpp>
 #include <lattice/search/flat_search.hpp>

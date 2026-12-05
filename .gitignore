@@ -1,8 +1,9 @@
 build/
+build-*/
 .vscode/
 .DS_Store
 *.o
-*.outbuild-*/
+*.out
 data/
 web/dist/
 node_modules/
