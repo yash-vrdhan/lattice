@@ -10,6 +10,11 @@
 namespace lattice {
 
 // Exact brute-force search over one contiguous row-major buffer.
+//
+// Cosine is scored as a plain dot product: the caller (Collection) must store
+// and query unit-length vectors. Euclidean ranks by squared L2 and applies
+// sqrt only to the k winners. Selection uses a bounded heap of size k, so a
+// query allocates O(k) regardless of collection size.
 class FlatSearch : public SearchEngine {
 public:
     explicit FlatSearch(MetricType metric = MetricType::Cosine);

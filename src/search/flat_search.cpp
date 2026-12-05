@@ -35,44 +35,40 @@ std::vector<Hit> FlatSearch::search(const float* q, std::size_t dim, std::size_t
         throw std::invalid_argument("query dimension mismatch");
     }
 
-    std::vector<Hit> hits;
-    hits.reserve(count_);
-    const float qnorm = kernels::norm(q, dim_);
+    // Work in "lower key is better" space so one max-heap (front = worst kept
+    // hit) serves every metric: similarities use -dot, Euclidean uses squared L2.
+    const auto worse = [](const Hit& a, const Hit& b) {
+        return a.score < b.score || (a.score == b.score && a.slot < b.slot);
+    };
 
-    for (std::size_t slot = 0; slot < count_; ++slot) {
+    const std::size_t cap = std::min(k, count_);
+    std::vector<Hit> heap;
+    heap.reserve(cap);
+
+    const bool euclidean = metric_ == MetricType::Euclidean;
+    const float* row = data_.data();
+    for (std::size_t slot = 0; slot < count_; ++slot, row += dim_) {
         if (filter != nullptr && !(*filter)(slot)) {
             continue;
         }
-        const float* row = data_.data() + slot * dim_;
-        float score = 0.0F;
-        switch (metric_) {
-            case MetricType::Cosine: {
-                const float denom = qnorm * kernels::norm(row, dim_);
-                score = denom > 0.0F ? kernels::dot(row, q, dim_) / denom : 0.0F;
-                break;
-            }
-            case MetricType::Euclidean:
-                score = std::sqrt(kernels::l2sq(row, q, dim_));
-                break;
-            case MetricType::DotProduct:
-                score = kernels::dot(row, q, dim_);
-                break;
+        const float key = euclidean ? kernels::l2sq(row, q, dim_)
+                                    : -kernels::dot(row, q, dim_);
+        if (heap.size() < cap) {
+            heap.push_back(Hit{slot, key});
+            std::push_heap(heap.begin(), heap.end(), worse);
+        } else if (key < heap.front().score) {
+            // Slots ascend, so an equal key always loses the slot tie-break.
+            std::pop_heap(heap.begin(), heap.end(), worse);
+            heap.back() = Hit{slot, key};
+            std::push_heap(heap.begin(), heap.end(), worse);
         }
-        hits.push_back(Hit{slot, score});
     }
 
-    const bool similarity = metric_ != MetricType::Euclidean;
-    const auto better = [similarity](const Hit& a, const Hit& b) {
-        if (a.score != b.score) {
-            return similarity ? a.score > b.score : a.score < b.score;
-        }
-        return a.slot < b.slot;
-    };
-    const std::size_t n = std::min(k, hits.size());
-    std::partial_sort(hits.begin(), hits.begin() + static_cast<std::ptrdiff_t>(n),
-                      hits.end(), better);
-    hits.resize(n);
-    return hits;
+    std::sort_heap(heap.begin(), heap.end(), worse);  // best first
+    for (Hit& hit : heap) {
+        hit.score = euclidean ? std::sqrt(hit.score) : -hit.score;
+    }
+    return heap;
 }
 
 const float* FlatSearch::vector(std::size_t slot) const {

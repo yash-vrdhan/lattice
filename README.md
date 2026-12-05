@@ -12,6 +12,15 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
+## Notes
+
+- Cosine collections normalize vectors at insert (and queries at search) and
+  score with a dot product, so `find()` returns the normalized embedding.
+  Zero vectors are rejected with `std::invalid_argument`.
+- `Collection::find()` returns `std::optional<Document>` (a copy);
+  `documents()` returns copies by value.
+- `flat_micro` (`bench/flat_micro.cpp`) compares the old and new flat search.
+
 ## Architecture
 
 Lattice is a vector search engine that manages collections of documents and

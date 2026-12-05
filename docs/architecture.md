@@ -167,7 +167,11 @@ public:
   hits into `SearchResult` (id + metadata copy) only for the k winners.
 - The Collection builds its engine in one factory function from `IndexConfig`;
   this is where `HnswSearch` plugs in later.
-- `FlatSearch` (exact brute force) is the only implementation today. Distance
+- Cosine: the Collection normalizes vectors at insert and queries at search
+  (zero vectors throw `std::invalid_argument`), so the engine scores with a
+  plain dot product and `find()` returns the normalized embedding. Euclidean
+  ranks by squared L2 and applies `sqrt` only to the k winners.
+- `FlatSearch` (exact brute force, bounded heap of size k) is the only implementation today. Distance
   kernels (`dot`, `l2sq`, `norm`, `normalize`) live in
   `include/lattice/distance/kernels.hpp` and are written for auto-vectorization.
 

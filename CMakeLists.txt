@@ -18,7 +18,14 @@ else()
     set(LATTICE_BUILD_TESTS_DEFAULT OFF)
 endif()
 
+if(LATTICE_IS_TOP_LEVEL AND NOT EMSCRIPTEN)
+    set(LATTICE_BUILD_BENCH_DEFAULT ON)
+else()
+    set(LATTICE_BUILD_BENCH_DEFAULT OFF)
+endif()
+
 option(LATTICE_BUILD_TESTS "Build the Catch2 test suite" ${LATTICE_BUILD_TESTS_DEFAULT})
+option(LATTICE_BUILD_BENCH "Build micro-benchmarks" ${LATTICE_BUILD_BENCH_DEFAULT})
 option(LATTICE_WARNINGS "Enable -Wall -Wextra -Wpedantic on Lattice targets" ON)
 option(LATTICE_WERROR "Treat warnings as errors (CI)" OFF)
 option(LATTICE_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
@@ -101,10 +108,18 @@ if(LATTICE_BUILD_TESTS)
         tests/basic_test.cpp
         tests/distance_test.cpp
         tests/filter_test.cpp
+        tests/flat_search_test.cpp
         tests/lattice_db_test.cpp
         tests/storage_test.cpp
     )
     target_link_libraries(lattice_tests PRIVATE lattice Catch2::Catch2WithMain)
     lattice_configure_target(lattice_tests)
     catch_discover_tests(lattice_tests)
+endif()
+
+if(LATTICE_BUILD_BENCH AND NOT EMSCRIPTEN)
+    add_executable(flat_micro bench/flat_micro.cpp)
+    target_link_libraries(flat_micro PRIVATE lattice)
+    target_compile_definitions(flat_micro PRIVATE LATTICE_BENCH_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+    lattice_configure_target(flat_micro)
 endif()

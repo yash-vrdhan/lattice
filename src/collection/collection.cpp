@@ -4,6 +4,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include <lattice/distance/kernels.hpp>
 #include <lattice/storage/binary_storage.hpp>
 #include <lattice/storage/storage_engine.hpp>
 
@@ -23,6 +24,14 @@ std::unique_ptr<SearchEngine> makeEngine(const IndexConfig& config, MetricType m
     throw std::invalid_argument("unknown index type");
 }
 
+// Cosine collections store unit vectors so the engine can score with a dot
+// product. A zero vector has no direction and is rejected.
+void normalizeForCosine(MetricType metric, float* vec, std::size_t dim, const char* what) {
+    if (metric == MetricType::Cosine && kernels::normalize(vec, dim) == 0.0F) {
+        throw std::invalid_argument(std::string(what) + " must be a non-zero vector for cosine similarity");
+    }
+}
+
 }  // namespace
 
 Collection::Collection() : Collection(std::make_shared<CosineSimilarity>()) {}
@@ -36,6 +45,8 @@ Collection::Collection(std::shared_ptr<DistanceMetric> metric, IndexConfig confi
 }
 
 void Collection::addDocument(Document&& document) {
+    normalizeForCosine(metric_->type(), document.embedding.data(), document.embedding.size(),
+                       "document embedding");
     const std::size_t slot = ids_.size();
     engine_->add(slot, document.embedding.data(), document.embedding.size());
     if (!dimension_.has_value()) {
@@ -80,6 +91,8 @@ void Collection::update(Document document) {
     }
 
     const std::size_t slot = it->second;
+    normalizeForCosine(metric_->type(), document.embedding.data(), document.embedding.size(),
+                       "document embedding");
     engine_->update(slot, document.embedding.data(), document.embedding.size());
     metadata_[slot] = std::move(document.metadata);
 }
@@ -153,7 +166,16 @@ std::vector<SearchResult> Collection::search(const std::vector<float>& query,
         };
     }
 
-    const auto hits = engine_->search(query.data(), query.size(), top_k,
+    std::vector<float> normalized;
+    const float* q = query.data();
+    if (metric_->type() == MetricType::Cosine) {
+        normalized = query;
+        normalizeForCosine(MetricType::Cosine, normalized.data(), normalized.size(),
+                           "query embedding");
+        q = normalized.data();
+    }
+
+    const auto hits = engine_->search(q, query.size(), top_k,
                                       filter.empty() ? nullptr : &slot_filter);
 
     std::vector<SearchResult> results;
@@ -223,6 +245,8 @@ void Collection::adopt(std::vector<Document> docs, const char* what) {
 
     for (auto& doc : docs) {
         const std::size_t slot = ids.size();
+        normalizeForCosine(metric_->type(), doc.embedding.data(), doc.embedding.size(),
+                           "stored document embedding");
         engine->add(slot, doc.embedding.data(), doc.embedding.size());
         slot_of.emplace(doc.id, slot);
         ids.push_back(std::move(doc.id));
