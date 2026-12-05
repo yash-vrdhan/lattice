@@ -321,3 +321,54 @@ Caveats: the native harness drives the engines directly while the WASM numbers g
 through `Collection` and the JS wrapper (per-query malloc/copy and id decoding), so
 the ratio slightly overstates the pure-engine cost; native QPS is the median of 3
 passes of the full harness. Recall matches the native table (0.9844 / 0.9972).
+
+## Browser demo (Chrome, built-in browser)
+
+Hand-run through the demo page (`web/`, served with `python3 -m http.server`),
+answering the "demo reality check": query embedding time versus search time. One
+session, nothing averaged across sessions.
+
+- Date: 2026-12-05
+- Browser: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/18.35363.2 Chrome/156.0.8078.129 Safari/537.36` (Claude desktop built-in browser)
+- Machine: Apple M2, 8 GB
+- Build: `lattice.js` (non-SIMD), HNSW M=16, efConstruction=200, efSearch=50, cosine, dim 384, k=5
+- Corpus: 44 chunks (built-in sample), embedded with all-MiniLM-L6-v2 in 3.3 s (first load; model already cached by the browser); Flat build 0.80 ms, HNSW build 2.30 ms
+- Search time is the mean of repeated runs of the same query (at least 20 ms elapsed, 5 to 2000 runs); the run counts are shown in the tables. Query embedding is a single call.
+- Scale test: n random unit vectors (dim 384, seeded PRNG) added to both indexes. Recall@5 is HNSW against the Flat result in the same index, so random distractors count as hits.
+
+### Scale test build times (scale-up only, n vectors added)
+
+| n random vectors | Flat build | HNSW build |
+|---|---|---|
+| 10,000 | 15 ms | 7.8 s |
+| 50,000 | 109 ms | 74.8 s |
+
+100k was not run: the 50k HNSW build already exceeded 60 s, so the 100k option was dropped from the demo.
+
+### Per-query times
+
+Query A: "why is slow and steady better?"; B: "how do I rebuild an HNSW graph on load?"; C: "who tricked the crow into dropping cheese?".
+
+| index size | query | embed | Flat | HNSW | recall@5 |
+|---|---|---|---|---|---|
+| 44 chunks | A | 18 ms | 0.020 ms (mean of 999 runs) | 0.032 ms (mean of 617 runs) | 100% |
+| 10,044 | A | 15 ms | 1.577 ms (mean of 13 runs) | 0.207 ms (mean of 97 runs) | 60% |
+| 10,044 | B | 27 ms | 1.700 ms (mean of 12 runs) | 0.201 ms (mean of 100 runs) | 80% |
+| 10,044 | C | 23 ms | 1.818 ms (mean of 11 runs) | 0.213 ms (mean of 94 runs) | 100% |
+| 50,044 | A | 24 ms | 6.160 ms (mean of 5 runs) | 0.204 ms (mean of 98 runs) | 0% |
+| 50,044 | B | 21 ms | 7.580 ms (mean of 5 runs) | 0.254 ms (mean of 80 runs) | 80% |
+| 50,044 | C | 26 ms | 7.440 ms (mean of 5 runs) | 0.213 ms (mean of 94 runs) | 100% |
+
+Reading: query embedding (15 to 27 ms) dominates search time at the sample size
+(0.020 and 0.032 ms) and stays larger than HNSW search (about 0.2 to 0.25 ms)
+at 50k; only the Flat scan (6 to 8 ms at 50k) overtakes it. The low recall on
+queries A and B is real: the true neighbours of a weak-match query are
+near-ties with random vectors in 384 dimensions, which is a hard case for HNSW
+at efSearch=50 (and Query A's only real match was missed entirely at 50k). Random
+vectors have no cluster structure, so this says little about real corpora.
+
+Other checks in the same session: no console errors (two library warnings from
+Transformers.js: unknown content-length, and the default dtype q8); every request
+made by the page and by a fetch-instrumented copy of the worker through build and
+search was a GET without a body; layout at 375 px width has no horizontal
+overflow and the dark colour scheme renders.
