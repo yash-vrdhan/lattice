@@ -6,7 +6,8 @@
 # Env overrides:
 #   BUILD_DIR   (default build/bench)
 #   RESULTS_CSV (default bench/results/results.csv)  -- recreated on each run
-#   BENCH_MD    (default docs/benchmarks.md)         -- regenerated on each run
+#   BENCH_MD    (default docs/benchmarks.md)         -- regenerated on each run; text from the
+#                                                       '<!-- manual sections below -->' marker on is kept
 #   SIFT_DIR    (default data/sift)
 #   NQ, RUNS    (default 1000, 3)
 set -euo pipefail
@@ -70,6 +71,13 @@ if [ "$HAVE_HNSW" = 1 ]; then
 fi
 
 # ---- docs/benchmarks.md
+# Hand-written sections after this marker (e.g. WebAssembly) survive regeneration.
+MARKER='<!-- manual sections below -->'
+MANUAL="$FRAG/manual.txt"
+: > "$MANUAL"
+if [ -f "$BENCH_MD" ] && grep -qF "$MARKER" "$BENCH_MD"; then
+    sed -n '/^<!-- manual sections below -->$/,$p' "$BENCH_MD" > "$MANUAL"
+fi
 {
     cat <<'EOF'
 # Benchmarks
@@ -100,5 +108,6 @@ EOF
     for f in "$FRAG"/*.md; do
         [ -e "$f" ] && cat "$f"
     done
+    if [ -s "$MANUAL" ]; then printf '\n'; cat "$MANUAL"; fi
 } > "$BENCH_MD"
 echo "wrote $RESULTS_CSV and $BENCH_MD" >&2

@@ -263,3 +263,61 @@ Do not edit the result sections by hand.
 | hnsw M=16 h=1 | 50 | 0.9830 | 14832.9 | 0.068 | 0.080 | 0.084 | 15.61 | 6407.0 | 16.7 | 673 |
 | hnsw M=16 h=1 | 100 | 0.9988 | 10180.8 | 0.100 | 0.114 | 0.120 | 15.61 | 6407.0 | 16.7 | 673 |
 
+
+<!-- manual sections below -->
+
+## WebAssembly
+
+Hand-run, not produced by `bench/run_all.sh` (which preserves everything below the
+marker above). Numbers are from one run on the same Apple M2 machine as the native
+tables.
+
+- Build: `scripts/build_wasm.sh` and `scripts/build_wasm.sh --simd` (Release, `-O3`,
+  `-fexceptions`; the SIMD variant adds `-msimd128`), emcc 7.0.1-git (Homebrew
+  emscripten 7.0.1)
+- Run: `cd web && node bench_wasm.mjs ./dist/lattice.js ./dist/lattice_simd.js`
+  (Node v26.14.0; defaults: first 100000 SIFT base vectors, 1000 queries, k=10, L2,
+  median of 3 timed passes after 1 warm-up pass)
+- Correctness: `NATIVE_PARITY=build/rel/wasm_parity node web/test_wasm.mjs` (flat
+  cosine, flat L2 and HNSW cosine top-10 ids identical to native on a fixed
+  2000 x 32 clustered dataset, 100 queries).
+
+### Size
+
+| file | raw bytes | gzip -9 bytes |
+|---|---|---|
+| lattice.wasm | 250602 | 93462 |
+| lattice.js (glue) | 66365 | 17822 |
+| lattice_simd.wasm | 252084 | 94166 |
+| lattice_simd.js (glue) | 66375 | 17831 |
+
+### Speed, SIFT 100k, L2, Node
+
+Recall@10 is against the WASM Flat index (exact).
+
+| build | index | ef_search | recall@10 | QPS | build s |
+|---|---|---|---|---|---|
+| lattice.js | flat | - | 1.0000 | 238.3 | 0.05 |
+| lattice.js | hnsw M=16 efC=200 | 50 | 0.9844 | 7605.9 | 32.04 |
+| lattice.js | hnsw M=16 efC=200 | 100 | 0.9972 | 4631.0 | 32.04 |
+| lattice_simd.js | flat | - | 1.0000 | 401.3 | 0.05 |
+| lattice_simd.js | hnsw M=16 efC=200 | 50 | 0.9844 | 9635.6 | 24.61 |
+| lattice_simd.js | hnsw M=16 efC=200 | 100 | 0.9972 | 5672.2 | 24.61 |
+
+### WASM vs native
+
+Native rows are from `bench/results/results.csv` ("ef_search sweep, SIFT 100k, L2":
+flat 545.6 QPS; HNSW M=16 efC=200 build 18.90 s, ef 50: 14038.8 QPS, ef 100: 8117.3
+QPS). Slowdown = native / WASM (higher is worse for WASM).
+
+| index | ef_search | native QPS | WASM QPS | slowdown | WASM SIMD QPS | slowdown (SIMD) |
+|---|---|---|---|---|---|---|
+| flat | - | 545.6 | 238.3 | 2.29x | 401.3 | 1.36x |
+| hnsw | 50 | 14038.8 | 7605.9 | 1.85x | 9635.6 | 1.46x |
+| hnsw | 100 | 8117.3 | 4631.0 | 1.75x | 5672.2 | 1.43x |
+| hnsw build (s) | - | 18.90 | 32.04 | 1.70x | 24.61 | 1.30x |
+
+Caveats: the native harness drives the engines directly while the WASM numbers go
+through `Collection` and the JS wrapper (per-query malloc/copy and id decoding), so
+the ratio slightly overstates the pure-engine cost; native QPS is the median of 3
+passes of the full harness. Recall matches the native table (0.9844 / 0.9972).
