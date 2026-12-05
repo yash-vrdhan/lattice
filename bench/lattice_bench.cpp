@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <random>
@@ -329,7 +330,7 @@ std::vector<std::pair<std::string, std::string>> headerInfo(const Config& c, con
         std::snprintf(buf, sizeof(buf), "synthetic (%zu clusters, sigma %.3g)", c.clusters, c.sigma);
         ds = buf;
     } else {
-        ds = "fvecs (" + c.base_path + ")";
+        ds = "fvecs (" + std::filesystem::path(c.base_path).filename().string() + ")";
     }
     return {
         {"date", today()},

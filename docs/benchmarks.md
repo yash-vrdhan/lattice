@@ -52,7 +52,7 @@ Do not edit the result sections by hand.
 - os: Darwin 27.0.0 arm64
 - compiler: Apple LLVM 21.0.0 (clang-2100.4.1.1)
 - build: Release -O3 -DNDEBUG
-- dataset: fvecs (/Users/yash.vrdhan/Documents/lattice/data/sift/sift_base.fvecs)
+- dataset: fvecs (sift_base.fvecs)
 - n: 100000
 - dim: 128
 - nq: 1000
