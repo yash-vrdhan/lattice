@@ -122,4 +122,11 @@ if(LATTICE_BUILD_BENCH AND NOT EMSCRIPTEN)
     target_link_libraries(flat_micro PRIVATE lattice)
     target_compile_definitions(flat_micro PRIVATE LATTICE_BENCH_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
     lattice_configure_target(flat_micro)
+
+    add_executable(lattice_bench bench/lattice_bench.cpp)
+    target_link_libraries(lattice_bench PRIVATE lattice)
+    target_compile_definitions(lattice_bench PRIVATE
+        LATTICE_BENCH_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+        LATTICE_BENCH_CXX_FLAGS="${CMAKE_CXX_FLAGS_RELEASE}")
+    lattice_configure_target(lattice_bench)
 endif()
