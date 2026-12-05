@@ -6,11 +6,6 @@ Citation forms: `(source: docs/benchmarks.md, section "<heading>")`,
 `(source: bench/results/results.csv, label "<label>", ef_search <x>)`, and
 `(source: git log, commit <hash>)` for commit messages.
 
-**Template note:** The Post 1 and Post 2 templates (SPEC section 8) are not in
-`docs/SPEC.md`, the repo, or the git history. SPEC.md sections 7 to 9 say they live in
-the original planning doc. The bracket fields below come from the task brief. The post
-wording in the drafts was written here and should be checked against the planning doc.
-
 Derived numbers are shown with their formula, and rounding is shown in brackets.
 
 ---
@@ -74,17 +69,31 @@ Notes:
 
 ## 3. Figures for Post 2
 
-**Plain-assert finding: NOT MEASURED.**
-The git log has commit ef51e24 "test: port tests to Catch2 v3 with warnings, werror and
-sanitizer options" (source: git log, commit ef51e24). Its message body is only the
-co-author trailer. No commit message describes the plain-assert problem. The claim
-that Release builds disable plain `assert` appears only in `docs/SPEC.md`
-section 1, which is not one of the allowed sources. (`-DNDEBUG` appears in
-`docs/benchmarks.md` only as a build flag.) It is listed under "Claims I cannot
-support".
+**Plain-assert finding: reproduced 2026-12-05 (Opus review), recorded here.**
+On commit e77d3b8 (the last commit with `assert`-based tests), line 59 of
+`tests/basic_test.cpp` was changed to the deliberately wrong
+`assert(collection.size() == 999);` and both configurations were built and run:
 
-**Deliberate-break check: NOT MEASURED.** Spec T2 requires it, but no commit message
-records it (source: git log, `git log --format='%h %s%n%b'`, search for "break" and "ctest": no match).
+```
+== Release
+1/5 Test #1: lattice_basic_test ...............   Passed    0.47 sec
+100% tests passed, 0 tests failed out of 5
+== Debug
+1/5 Test #1: lattice_basic_test ...............Subprocess aborted***Exception:   0.35 sec
+80% tests passed, 1 tests failed out of 5
+```
+
+The same deliberate break on the Catch2 suite (current main, `CHECK(collection.size() == 999)`
+in the "collection remove" test), Release build:
+
+```
+98% tests passed, 1 tests failed out of 45
+	 35 - collection remove (Failed)
+```
+
+Both changes were reverted. Honest framing: porting to Catch2 did not make tests start
+failing (all passed after the port); what changed is that a wrong expectation now fails
+in Release too. Before the port, the Release build compiled every check out (NDEBUG).
 
 **Flat search speedup (T5): 6.6x.**
 (source: git log, commit 20f2897, "feat: faster flat search (bounded heap, normalized
@@ -211,11 +220,10 @@ This is one session, and recall@5 here is HNSW against Flat in the same index.
 
 Not measured, or not present in the allowed sources:
 
-1. **Plain-assert finding** (Post 2). NOT MEASURED. No commit message describes it.
-   The claim that Release disables plain `assert` is only in `docs/SPEC.md` section 1.
-2. **Deliberate-break check** (SPEC T2). NOT MEASURED. Not in the git log.
-3. **Post 1 and Post 2 template wording** (SPEC section 8). Not in the repo or history.
-   The drafts below use wording written here.
+1. **"[N] tests started failing" after moving to Catch2** (spec Post 2 template). Not true:
+   every test passed after the port. Use the reproduced finding in section 3 instead.
+2. (Resolved) Plain-assert finding and deliberate-break check: reproduced in section 3.
+3. (Resolved) Post templates: section 7 now uses the spec's Post 1 and Post 2 templates.
 4. **Disk size, MB per 100k x 384d** (SPEC section 5, "Disk size"). NOT MEASURED. No
    BinaryStorage file size appears in the results.
 5. **Browser p50 and p95 latency** (SPEC section 5, "Latency p50/p95 native and
@@ -237,55 +245,59 @@ Not measured, or not present in the allowed sources:
 
 ---
 
-## 7. Drafts
+## 7. Drafts (spec section 8 templates, brackets filled from sections 2 to 4)
 
-Every figure in a draft has its citation in the table below the draft, in the required
-form. A line that relies on a NOT MEASURED figure is marked `[CUT: no source]`.
+Write the final post in your own voice; these only show which number goes where.
 
 ### Draft Post 1
 
-> Lattice is a small C++17 vector search engine with exact search and HNSW, and it
-> compiles to WebAssembly.
+> I built a vector search engine from scratch in C++ to understand what sits under RAG.
 >
-> On SIFT 100k (100,000 vectors, 128 dimensions, L2, k=10), single-threaded on an
-> Apple M2:
+> Lattice: exact search + HNSW, binary persistence, and a WebAssembly build that runs in the browser.
 >
-> - HNSW reaches 98.44% recall@10 at 14,038.8 queries per second with ef_search 50.
->   That is 25.7x the speed of exact search (545.6 QPS, 100% recall).
-> - At ef_search 100 it reaches 99.72% recall at 8,117.3 QPS.
-> - The WebAssembly build is 91.27 KB gzipped.
-> - In the browser demo, embedding a query took 18 ms. HNSW search over 44 chunks took
->   0.032 ms.
+> What I measured (SIFT, 100,000 vectors, 128 dimensions, single thread, Apple M2):
+> - HNSW: 98.4% recall@10 at 14,039 queries/sec
+> - Exact search: 100% recall at 546 queries/sec
+> - That is 25.7x faster at 98.4% recall
+> - WASM: 91 KB gzipped; demo search 0.2 ms over 50,044 vectors
 >
-> Runs in the browser, no server, no API key. Code and numbers: github.com/yash-vrdhan/lattice.
-> Demo: yash-vrdhan.github.io/lattice (live after Pages is enabled).
+> The surprise: in the browser demo, embedding the query takes 21 to 26 ms and searching takes about 0.2 ms. Retrieval was not the bottleneck; embedding was.
+>
+> At work I cut RAG time-to-first-token from ~14s to 5-6s. This project is me going one layer down to see the recall versus latency trade-off up close.
+>
+> Not claiming it beats FAISS or hnswlib. It does not need to. Next: SIMD, deletes, metadata filtering benchmarks.
+>
+> Demo: https://yash-vrdhan.github.io/lattice/
+> Code and method: https://github.com/yash-vrdhan/lattice
+>
+> What would you want from a tiny in-browser vector index?
+>
+> #RAG #VectorSearch #CPlusPlus #WebAssembly #AIEngineering
 
-Citations for Draft Post 1:
-- 100,000 / 128 / k=10 / L2 / Apple M2: (source: docs/benchmarks.md, section "ef_search sweep, SIFT 100k, L2")
-- 98.44% and 14,038.8 QPS: (source: bench/results/results.csv, label "ef_search sweep, SIFT 100k, L2", ef_search 50)
-- 25.7x (14038.8 / 545.6 = 25.73) and 545.6 / 100%: (source: bench/results/results.csv, label "ef_search sweep, SIFT 100k, L2", ef_search 50) and the flat row in (source: docs/benchmarks.md, section "ef_search sweep, SIFT 100k, L2")
-- 99.72% and 8,117.3 QPS: (source: bench/results/results.csv, label "ef_search sweep, SIFT 100k, L2", ef_search 100)
-- 91.27 KB (93462 / 1024, `lattice.wasm`, gzip -9): (source: docs/benchmarks.md, section "Size")
-- 18 ms embed and 0.032 ms HNSW, 44 chunks: (source: docs/benchmarks.md, section "Per-query times")
-- Apple M2: (source: docs/benchmarks.md, section "Flat, SIFT 100k, L2")
-- Repo and demo links: (source: README.md)
+Sources: 98.4% = 0.9844 and 14,039 = 14038.8 QPS (results.csv, "ef_search sweep, SIFT 100k, L2", ef 50);
+546 = 545.6 QPS flat (same label); 25.7x = 14038.8 / 545.6; 91 KB = 93462 bytes gzip -9 of
+`lattice.wasm` (docs/benchmarks.md, "Size"); 0.2 ms = HNSW 0.204 / 0.254 / 0.213 ms and embed
+21 / 24 / 26 ms over 50,044 vectors, efSearch 50, k=5 (docs/benchmarks.md, "Per-query times").
+The 50,044-vector index is 44 real chunks plus 50,000 random distractors; say "with 50k
+synthetic distractors" if you quote it, and note HNSW recall there was 0% / 80% / 100% for
+the three queries. "Metadata filtering" is implemented but not benchmarked, hence
+"metadata filtering benchmarks" in the Next line. Remove the demo line until Pages is live.
 
 ### Draft Post 2
 
-> Bounded top-k heap, normalized cosine, and metadata copied only for the winners made
-> flat search 6.6x faster on 100k vectors: 1.788 ms per query, down from 11.792 ms.
+> My tests passed. They were not testing anything.
 >
-> For HNSW, the neighbour-selection heuristic lifted recall@10 at ef_search 50 from
-> 88.90% to 98.30%. It cost 11.9% of QPS (16,743.2 to 14,750.5) and 6.2 s more build
-> time (9.4327 s to 15.6810 s, a difference of 6.2483 s). That is on synthetic 100k cosine data.
+> Building Lattice I found my C++ asserts vanish in Release builds (NDEBUG). I changed a check to something deliberately wrong: the Release build still passed 5 of 5, and only Debug caught it. After moving to Catch2, the same deliberate break fails in Release too.
 >
-> [CUT: no source, deliberate-break check]
+> Two more fixes that mattered: scoring into a bounded top-k heap and copying metadata only for the winners made exact search 6.6x faster (11.8 ms to 1.8 ms per query on 100k vectors), and the HNSW paper's neighbour-selection heuristic lifted recall@10 from 88.9% to 98.3% at the same search effort (ef_search 50, synthetic 100k).
+>
+> Lessons: [1], [2], [3].
+> https://github.com/yash-vrdhan/lattice
 
-Citations for Draft Post 2:
-- 6.6x, 11.792 ms, 1.788 ms: (source: git log, commit 20f2897)
-- 88.90% / 98.30% recall, 16,743.2 / 14,750.5 QPS, 9.4327 s / 15.6810 s: (source: bench/results/results.csv, label "Neighbour selection ablation (heuristic 0 vs 1), synthetic 100k, cosine", ef_search 50, heuristic 0 and 1)
-- 11.9% QPS loss (1 - 14750.5 / 16743.2 = 0.119): derived from the same CSV rows
-- Plain-assert finding and deliberate-break check: NOT MEASURED, so cut
+Sources: section 3 of this file (assert reproduction; T5 commit 20f2897 for 11.792 / 1.788 ms,
+6.6x; results.csv "Neighbour selection ablation" ef 50 for 0.8890 / 0.9830). The heuristic
+cost 11.9% QPS and 6.2 s more build time; mention it if you want the trade-off visible.
+The lessons are yours to write.
 
 ---
 
