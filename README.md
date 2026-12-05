@@ -1,6 +1,16 @@
+[![CI](https://github.com/yash-vrdhan/lattice/actions/workflows/ci.yml/badge.svg)](https://github.com/yash-vrdhan/lattice/actions/workflows/ci.yml)
+
 # Lattice
 
 A browser-first vector search engine built in modern C++.
+
+## Build and test
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
 
 ## Architecture
 
