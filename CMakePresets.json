@@ -1,0 +1,42 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Release (native)",
+      "binaryDir": "${sourceDir}/build/rel",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "LATTICE_WERROR": "ON" }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug (native)",
+      "binaryDir": "${sourceDir}/build/debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "LATTICE_WERROR": "ON" }
+    },
+    {
+      "name": "asan",
+      "displayName": "Debug + ASan/UBSan",
+      "binaryDir": "${sourceDir}/build/asan",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "LATTICE_SANITIZE": "ON", "LATTICE_WERROR": "ON" }
+    },
+    {
+      "name": "wasm",
+      "displayName": "WebAssembly (needs EMSDK; or use scripts/build_wasm.sh with emcmake)",
+      "binaryDir": "${sourceDir}/build-wasm",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "LATTICE_WASM_SIMD": "OFF" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "release", "configurePreset": "release" },
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "asan", "configurePreset": "asan" },
+    { "name": "wasm", "configurePreset": "wasm", "targets": ["lattice_wasm"] }
+  ],
+  "testPresets": [
+    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
+    { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
+    { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } }
+  ]
+}

@@ -66,30 +66,42 @@ target_include_directories(lattice
 target_compile_features(lattice PUBLIC cxx_std_17)
 lattice_configure_target(lattice)
 
-# WebAssembly target using Emscripten Embind
+# WebAssembly: plain C API (src/wasm/lattice_wasm.cpp), no embind.
+# Build with `emcmake cmake ...` (see scripts/build_wasm.sh).
+option(LATTICE_WASM_SIMD "Compile the WebAssembly build with -msimd128" OFF)
 if(EMSCRIPTEN)
-    add_executable(lattice_wasm
-        src/wasm/bindings.cpp
-    )
+    set(LATTICE_WASM_EXPORTS
+        _malloc _free
+        _lattice_create _lattice_destroy _lattice_add _lattice_add_batch
+        _lattice_search _lattice_size _lattice_dim _lattice_serialize
+        _lattice_deserialize _lattice_free _lattice_last_error)
+    list(JOIN LATTICE_WASM_EXPORTS "," LATTICE_WASM_EXPORTS_STR)
 
+    add_executable(lattice_wasm src/wasm/lattice_wasm.cpp)
     target_link_libraries(lattice_wasm PRIVATE lattice)
+    lattice_configure_target(lattice_wasm)
 
-    target_compile_options(lattice_wasm PRIVATE -O3 -flto)
+    if(LATTICE_WASM_SIMD)
+        target_compile_options(lattice PUBLIC -msimd128)
+        target_link_options(lattice_wasm PRIVATE -msimd128)
+    endif()
+    # The core throws std::invalid_argument & co.; the C API catches them, so
+    # Emscripten's default (exceptions disabled) must be turned off.
+    target_compile_options(lattice PUBLIC -fexceptions)
+    target_compile_options(lattice PRIVATE -O3)
+    target_compile_options(lattice_wasm PRIVATE -O3)
     target_link_options(lattice_wasm PRIVATE
         -O3
-        -flto
-        --bind
-        -s WASM=1
-        -s ALLOW_MEMORY_GROWTH=1
-        -s MODULARIZE=1
-        -s EXPORT_NAME="createLatticeModule"
-        -s ENVIRONMENT="web,webview,worker,node"
+        -fexceptions
+        -sMODULARIZE=1
+        -sEXPORT_ES6=1
+        -sEXPORT_NAME=createLatticeModule
+        -sALLOW_MEMORY_GROWTH=1
+        -sENVIRONMENT=web,worker,node
+        "-sEXPORTED_FUNCTIONS=${LATTICE_WASM_EXPORTS_STR}"
+        "-sEXPORTED_RUNTIME_METHODS=HEAPF32,HEAPU8,HEAP32,UTF8ToString,stringToUTF8,lengthBytesUTF8"
     )
-
-    set_target_properties(lattice_wasm PROPERTIES
-        OUTPUT_NAME "lattice"
-        SUFFIX ".js"
-    )
+    set_target_properties(lattice_wasm PROPERTIES OUTPUT_NAME "lattice" SUFFIX ".js")
 endif()
 
 if(LATTICE_BUILD_TESTS)
