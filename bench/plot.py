@@ -55,6 +55,7 @@ def main():
 
     cpu = cpu_name()
     for (dataset, n, dim, metric), rows in groups.items():
+        dataset = "SIFT1M" if dataset == "fvecs" and metric == "l2" else dataset
         fig, ax = plt.subplots(figsize=(7, 4.5))
         flats = [r for r in rows if r["index"] == "flat"]
         curves = defaultdict(list)
