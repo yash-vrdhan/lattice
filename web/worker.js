@@ -13,6 +13,10 @@ let lattice = null;
 let flat = null;
 let hnsw = null;
 let chunks = []; // {source, index, text}; array position == index id
+let realVecs = null; // Float32Array of the real chunk embeddings (kept for scale-test resets)
+let synthetic = 0;   // number of synthetic distractor vectors currently in the indexes
+const SYN = 'synthetic-';
+const MIN_MS = 20, MIN_REPS = 5, MAX_REPS = 2000;
 
 const post = (type, data = {}) => self.postMessage({ type, ...data });
 
@@ -62,6 +66,8 @@ async function build(files) {
   const embedMs = performance.now() - t0;
 
   newIndexes();
+  realVecs = all;
+  synthetic = 0;
   const ids = chunks.map((c) => c.id);
   let t = performance.now();
   flat.addBatch(ids, all);
@@ -72,8 +78,25 @@ async function build(files) {
   post('built', { count: chunks.length, embedMs, flatMs, hnswMs });
 }
 
+// Browsers clamp performance.now(), and a tiny corpus searches in microseconds,
+// so repeat the same query until >= MIN_MS has elapsed (MIN_REPS..MAX_REPS runs)
+// and report the mean per query.
+function timed(fn) {
+  const result = fn();
+  let reps = 0;
+  const t0 = performance.now();
+  let elapsed = 0;
+  do {
+    fn();
+    reps++;
+    elapsed = performance.now() - t0;
+  } while ((elapsed < MIN_MS || reps < MIN_REPS) && reps < MAX_REPS);
+  return { result, ms: elapsed / reps, reps };
+}
+
 function hits(res) {
   return res.map((r) => {
+    if (r.id.startsWith(SYN)) return { id: r.id, score: r.score, synthetic: true };
     const c = chunks[Number(r.id)];
     return { id: r.id, score: r.score, source: c.source, index: c.index, text: c.text };
   });
@@ -84,24 +107,79 @@ async function search({ query, mode, k, efSearch }) {
   let t = performance.now();
   const q = await embed([query]);
   const embedMs = performance.now() - t;
-  const out = { embedMs };
+  const out = { embedMs, synthetic };
   if (mode === 'flat' || mode === 'compare') {
-    t = performance.now();
-    const r = flat.search(q, k);
-    out.flatMs = performance.now() - t;
-    out.flat = hits(r);
+    const r = timed(() => flat.search(q, k));
+    out.flatMs = r.ms;
+    out.flatReps = r.reps;
+    out.flat = hits(r.result);
   }
   if (mode === 'hnsw' || mode === 'compare') {
-    t = performance.now();
-    const r = hnsw.search(q, k, { efSearch });
-    out.hnswMs = performance.now() - t;
-    out.hnsw = hits(r);
+    const r = timed(() => hnsw.search(q, k, { efSearch }));
+    out.hnswMs = r.ms;
+    out.hnswReps = r.reps;
+    out.hnsw = hits(r.result);
   }
   if (out.flat && out.hnsw) {
     const truth = new Set(out.flat.map((h) => h.id));
     out.recall = out.hnsw.filter((h) => truth.has(h.id)).length / Math.max(1, out.flat.length);
   }
   post('results', out);
+}
+
+// ---- scale test: random unit vectors as distractors ----
+function mulberry32(a) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randomUnitVectors(rng, count) {
+  const out = new Float32Array(count * DIM);
+  for (let i = 0; i < count; i++) {
+    let norm = 0;
+    for (let j = 0; j < DIM; j += 2) {
+      const r = Math.sqrt(-2 * Math.log(1 - rng()));
+      const a = 2 * Math.PI * rng();
+      out[i * DIM + j] = r * Math.cos(a);
+      out[i * DIM + j + 1] = r * Math.sin(a);
+    }
+    for (let j = 0; j < DIM; j++) norm += out[i * DIM + j] ** 2;
+    norm = Math.sqrt(norm) || 1;
+    for (let j = 0; j < DIM; j++) out[i * DIM + j] /= norm;
+  }
+  return out;
+}
+
+async function scale({ n }) {
+  if (!flat || !realVecs || !chunks.length) { post('error', { text: 'Build the corpus first (a loaded saved index cannot be scaled).' }); return; }
+  // Start from the real corpus only, so the result is exactly n distractors.
+  newIndexes();
+  const ids = chunks.map((c) => c.id);
+  flat.addBatch(ids, realVecs);
+  hnsw.addBatch(ids, realVecs);
+  synthetic = 0;
+  const rng = mulberry32(12345);
+  const CHUNK = 1000;
+  let flatMs = 0, hnswMs = 0;
+  for (let done = 0; done < n; done += CHUNK) {
+    const m = Math.min(CHUNK, n - done);
+    const vecs = randomUnitVectors(rng, m);
+    const sids = Array.from({ length: m }, (_, i) => SYN + (done + i));
+    let t = performance.now();
+    flat.addBatch(sids, vecs);
+    flatMs += performance.now() - t;
+    t = performance.now();
+    hnsw.addBatch(sids, vecs);
+    hnswMs += performance.now() - t;
+    synthetic = done + m;
+    post('scale-progress', { done: synthetic, total: n, flatMs, hnswMs });
+    await new Promise((r) => setTimeout(r, 0)); // let the worker queue breathe
+  }
+  post('scaled', { n, total: chunks.length + n, flatMs, hnswMs });
 }
 
 // ---- optional persistence (IndexedDB holds serialize() bytes) ----
@@ -136,6 +214,8 @@ async function load() {
   flat.deserialize(rec.flat);
   hnsw.deserialize(rec.hnsw);
   chunks = rec.chunks;
+  realVecs = null;
+  synthetic = 0;
   post('built', { count: chunks.length, embedMs: 0, flatMs: 0, hnswMs: performance.now() - t, loaded: true });
 }
 
@@ -145,6 +225,7 @@ self.onmessage = async (e) => {
     if (m.type === 'init') await init();
     else if (m.type === 'build') await build(m.files);
     else if (m.type === 'search') await search(m);
+    else if (m.type === 'scale') await scale(m);
     else if (m.type === 'save') await save();
     else if (m.type === 'load') await load();
   } catch (err) {

@@ -39,6 +39,21 @@
   </section>
 
   <section class="card">
+    <h2>Scale test</h2>
+    <p class="muted">Adds random vectors so you can see how Flat and HNSW scale in your browser. They are not documents. HNSW build is the slow part (about 8 s for 10k and over a minute for 50k on an Apple M2).</p>
+    <div class="row">
+      <label>Random vectors (384-dim)
+        <select id="scale-n">
+          <option value="10000">10k</option>
+          <option value="50000">50k</option>
+        </select>
+      </label>
+      <button id="scale" type="button" disabled>Run scale test</button>
+    </div>
+    <div id="scale-out" class="timing" hidden></div>
+  </section>
+
+  <section class="card">
     <h2>Search</h2>
     <form id="form" class="row">
       <input id="q" type="search" placeholder="e.g. why is slow and steady better?" autocomplete="off" disabled>

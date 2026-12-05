@@ -54,3 +54,4 @@ progress { width: 100%; height: .5rem; margin-top: .3rem; accent-color: var(--ac
 .hit p { margin: .25rem 0 0; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .err { color: var(--warn); }
 code { font-size: .88em; }
+select { font: inherit; padding: .35rem .5rem; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
