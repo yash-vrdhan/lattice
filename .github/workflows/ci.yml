@@ -46,3 +46,43 @@ jobs:
         run: cmake --build build -j
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  wasm:
+    name: wasm (emscripten + node parity)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 7.0.1
+          actions-cache-folder: emsdk-cache
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build native wasm_parity
+        run: |
+          cmake -S . -B build/rel -DCMAKE_BUILD_TYPE=Release -DLATTICE_BUILD_TESTS=OFF -DLATTICE_WERROR=ON
+          cmake --build build/rel -j --target wasm_parity
+      - name: Build WebAssembly
+        run: |
+          scripts/build_wasm.sh
+          scripts/build_wasm.sh --simd
+      - name: Parity test (WASM vs native)
+        run: node web/test_wasm.mjs
+        env:
+          NATIVE_PARITY: build/rel/wasm_parity
+      - name: Size summary
+        run: |
+          {
+            echo "### WebAssembly size (emcc $(emcc --version | head -1))"
+            echo
+            echo "| file | raw bytes | gzip -9 bytes |"
+            echo "|---|---|---|"
+            for f in web/dist/lattice.wasm web/dist/lattice.js web/dist/lattice_simd.wasm web/dist/lattice_simd.js; do
+              echo "| $(basename "$f") | $(wc -c < "$f" | tr -d ' ') | $(gzip -9 -c "$f" | wc -c | tr -d ' ') |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lattice-wasm
+          path: web/dist/
