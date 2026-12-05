@@ -145,4 +145,8 @@ if(LATTICE_BUILD_BENCH AND NOT EMSCRIPTEN)
         LATTICE_BENCH_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
         LATTICE_BENCH_CXX_FLAGS="${CMAKE_CXX_FLAGS_RELEASE}")
     lattice_configure_target(lattice_bench)
+
+    add_executable(wasm_parity bench/wasm_parity.cpp)
+    target_link_libraries(wasm_parity PRIVATE lattice)
+    lattice_configure_target(wasm_parity)
 endif()
