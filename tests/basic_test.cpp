@@ -7,6 +7,7 @@
 
 #include <lattice/collection.hpp>
 #include <lattice/distance/cosine_similarity.hpp>
+#include <lattice/distance/euclidean_distance.hpp>
 
 TEST_CASE("cosine similarity of identical vectors is one", "[basic]") {
     lattice::CosineSimilarity similarity;
@@ -70,10 +71,9 @@ TEST_CASE("remove swaps the last slot into the freed slot", "[basic]") {
     CHECK_FALSE(collection.dimension().has_value());
 }
 
-TEST_CASE("HNSW index type is not available yet", "[basic]") {
+TEST_CASE("HNSW index type constructs for cosine and euclidean", "[basic]") {
     lattice::IndexConfig config;
     config.type = lattice::IndexType::Hnsw;
-    CHECK_THROWS_AS(
-        lattice::Collection(std::make_shared<lattice::CosineSimilarity>(), config),
-        std::invalid_argument);
+    CHECK_NOTHROW(lattice::Collection(std::make_shared<lattice::CosineSimilarity>(), config));
+    CHECK_NOTHROW(lattice::Collection(std::make_shared<lattice::EuclideanDistance>(), config));
 }
