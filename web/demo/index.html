@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lattice — In-Browser Vector Database</title>
+  <meta name="description" content="A browser-first, client-side vector database powered by C++, WebAssembly, and IndexedDB.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Navigation / Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo-gem">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Lattice</h1>
+          <span class="badge">In-Browser Vector DB</span>
+        </div>
+      </div>
+
+      <div class="stats-bar">
+        <div class="stat-item" id="stat-collections">
+          <span class="stat-label">Collections</span>
+          <span class="stat-value" id="val-col-count">1</span>
+        </div>
+        <div class="stat-item" id="stat-vectors">
+          <span class="stat-label">Indexed Vectors</span>
+          <span class="stat-value" id="val-vec-count">0</span>
+        </div>
+        <div class="stat-item" id="stat-dimension">
+          <span class="stat-label">Dimension</span>
+          <span class="stat-value" id="val-dimension">—</span>
+        </div>
+        <div class="stat-item" id="stat-engine">
+          <span class="stat-label">Storage</span>
+          <span class="stat-value highlight" id="val-storage-status">IndexedDB Ready</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-save-idb" class="btn btn-primary" title="Persist entire database to browser IndexedDB">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+          Save to IndexedDB
+        </button>
+        <button id="btn-export-file" class="btn btn-secondary" title="Export database as .latd binary file">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          Export .latd
+        </button>
+        <label for="input-import-file" class="btn btn-secondary file-label" title="Import .latd binary file">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          Import
+          <input type="file" id="input-import-file" accept=".latd,.latc" style="display:none">
+        </label>
+      </div>
+    </header>
+
+    <!-- Collection Control Toolbar -->
+    <div class="collection-toolbar">
+      <div class="col-selector-group">
+        <label for="select-collection">Active Collection:</label>
+        <select id="select-collection" class="select-input"></select>
+        <span class="metric-pill" id="pill-metric">Cosine</span>
+      </div>
+
+      <div class="col-actions">
+        <button id="btn-load-sample" class="btn btn-sm btn-ghost">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"></path></svg>
+          Load Demo Dataset
+        </button>
+        <button id="btn-run-benchmark" class="btn btn-sm btn-ghost">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+          Benchmark (1,000 vectors)
+        </button>
+        <button id="btn-new-collection" class="btn btn-sm btn-outline">+ New Collection</button>
+      </div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Main Content Grid -->
+    <main class="main-grid">
+      <!-- Left Panel: Search & Query -->
+      <section class="panel search-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <h2>Vector Search & Retrieval</h2>
+          </div>
+          <div class="latency-pill" id="pill-latency">⚡ &lt; 0.1 ms</div>
+        </div>
+
+        <div class="panel-body">
+          <div class="input-group">
+            <label for="query-preset-select">Query Vector Preset:</label>
+            <div class="preset-selector">
+              <select id="query-preset-select" class="select-input">
+                <option value="preset-ai">Preset: "Artificial Intelligence & Neural Networks"</option>
+                <option value="preset-space">Preset: "Cosmology & Deep Space Exploration"</option>
+                <option value="preset-climate">Preset: "Renewable Energy & Climate Tech"</option>
+                <option value="preset-finance">Preset: "Quantitative Finance & Crypto"</option>
+                <option value="custom">Custom Vector Inputs</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="input-group" id="group-custom-vector">
+            <label for="input-query-vector">Vector Embedding (comma separated):</label>
+            <input type="text" id="input-query-vector" class="text-input font-mono" placeholder="0.85, 0.12, 0.44, ...">
+          </div>
+
+          <div class="filter-controls">
+            <div class="input-group flex-1">
+              <label for="input-filter-key">Metadata Filter Key:</label>
+              <input type="text" id="input-filter-key" class="text-input" placeholder="e.g. topic">
+            </div>
+            <div class="input-group flex-1">
+              <label for="input-filter-val">Value:</label>
+              <input type="text" id="input-filter-val" class="text-input" placeholder="e.g. ai">
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-header">
+              <label for="slider-topk">Top K Nearest Neighbors:</label>
+              <span id="label-topk" class="slider-value">5</span>
+            </div>
+            <input type="range" id="slider-topk" min="1" max="25" value="5" class="slider-input">
+          </div>
+
+          <button id="btn-execute-search" class="btn btn-primary btn-block">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            Execute Vector Search
+          </button>
+
+          <!-- Search Results List -->
+          <div class="results-container">
+            <div class="results-header">
+              <h3>Ranked Results</h3>
+              <span id="results-count" class="text-muted">0 matches</span>
+            </div>
+            <div id="results-list" class="results-list">
+              <div class="empty-state">Load the demo dataset or insert vectors to test similarity search.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Ingestion & Document Manager -->
+      <section class="panel docs-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+            <h2>Document Ingestion & Explorer</h2>
+          </div>
+          <button id="btn-toggle-insert" class="btn btn-sm btn-ghost">+ Add Document</button>
+        </div>
+
+        <div class="panel-body">
+          <!-- Insert Form Accordion -->
+          <div id="insert-form-container" class="insert-card">
+            <h4>Insert New Vector Document</h4>
+            <div class="input-group">
+              <label for="input-doc-id">Document ID:</label>
+              <input type="text" id="input-doc-id" class="text-input" placeholder="e.g. doc-42">
+            </div>
+            <div class="input-group">
+              <label for="input-doc-embedding">Vector Embedding:</label>
+              <input type="text" id="input-doc-embedding" class="text-input font-mono" placeholder="0.2, 0.8, -0.4, 0.9">
+            </div>
+            <div class="input-group">
+              <label for="input-doc-meta">Metadata (JSON or key=val):</label>
+              <input type="text" id="input-doc-meta" class="text-input" placeholder='{"title": "Note 1", "topic": "ai"}'>
+            </div>
+            <div class="form-actions">
+              <button id="btn-insert-doc" class="btn btn-sm btn-primary">Insert Document</button>
+              <button id="btn-cancel-insert" class="btn btn-sm btn-ghost">Cancel</button>
+            </div>
+          </div>
+
+          <!-- Document Explorer Table/Cards -->
+          <div class="explorer-header">
+            <h3>Documents in Collection</h3>
+            <div class="search-mini">
+              <input type="text" id="input-filter-docs" class="text-input text-input-sm" placeholder="Filter by ID or meta...">
+            </div>
+          </div>
+
+          <div id="documents-container" class="documents-container">
+            <div class="empty-state">No documents in this collection. Click "Load Demo Dataset" above!</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Modal: New Collection -->
+    <div id="modal-new-collection" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>Create New Collection</h3>
+          <button id="btn-close-modal" class="btn-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="input-group">
+            <label for="input-new-col-name">Collection Name:</label>
+            <input type="text" id="input-new-col-name" class="text-input" placeholder="e.g. embeddings_v2">
+          </div>
+          <div class="input-group">
+            <label for="select-new-col-metric">Distance Metric:</label>
+            <select id="select-new-col-metric" class="select-input">
+              <option value="cosine">Cosine Similarity (Standard for embeddings)</option>
+              <option value="euclidean">Euclidean Distance (L2 geometric distance)</option>
+              <option value="dot_product">Dot Product (Unnormalized projection)</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-create-collection-submit" class="btn btn-primary">Create Collection</button>
+          <button id="btn-close-modal-2" class="btn btn-ghost">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

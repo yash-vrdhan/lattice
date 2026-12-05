@@ -1,0 +1,23 @@
+{
+  "name": "lattice-db",
+  "version": "0.1.0",
+  "description": "Browser-first vector search database built in modern C++ and WebAssembly",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build:wasm": "../scripts/build_wasm.sh",
+    "test": "node test/test_node.js"
+  },
+  "keywords": [
+    "vector-database",
+    "vector-search",
+    "webassembly",
+    "in-browser",
+    "rag",
+    "embeddings",
+    "indexeddb"
+  ],
+  "author": "Lattice Authors",
+  "license": "MIT"
+}
