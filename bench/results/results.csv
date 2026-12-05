@@ -1,0 +1,3 @@
+label,dataset,n,dim,nq,k,metric,index,M,ef_construction,ef_search,heuristic,build_s,inserts_per_s,recall,qps,p50_ms,p95_ms,p99_ms,rss_build_mb,index_bytes,bytes_per_vector
+"Flat, synthetic 100k, dim 128, cosine",synthetic,100000,128,1000,10,cosine,flat,,,,,0.0056,17797552.8,1.0000,528.3,1.8767,2.0225,2.0543,48.8,51200000,512.0
+"Flat, SIFT 100k, L2",fvecs,100000,128,1000,10,l2,flat,,,,,0.0060,16721591.5,1.0000,537.5,1.8523,1.9100,2.0081,48.8,51200000,512.0
