@@ -369,6 +369,8 @@ vectors have no cluster structure, so this says little about real corpora.
 
 Other checks in the same session: no console errors (two library warnings from
 Transformers.js: unknown content-length, and the default dtype q8); every request
-made by the page and by a fetch-instrumented copy of the worker through build and
-search was a GET without a body; layout at 375 px width has no horizontal
+in the page's network log, and every fetch seen by a fetch-instrumented copy of
+the worker (two GETs: the .wasm and an ONNX runtime file; Transformers.js model
+fetches were not captured by that hook), was a GET without a body, and build and
+search issued none; layout at 375 px width has no horizontal
 overflow and the dark colour scheme renders.
