@@ -1,21 +1,16 @@
-#include <cassert>
-#include <cmath>
-#include <iostream>
 #include <memory>
+#include <utility>
 #include <vector>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
 
 #include <lattice/collection.hpp>
 #include <lattice/distance/cosine_similarity.hpp>
 #include <lattice/distance/dot_product.hpp>
 #include <lattice/distance/euclidean_distance.hpp>
 
-namespace {
-
-bool almostEqual(float lhs, float rhs, float epsilon = 1e-5F) {
-    return std::fabs(lhs - rhs) < epsilon;
-}
-
-void testMetadataFiltering() {
+TEST_CASE("metadata filtering", "[filter]") {
     lattice::Collection col;
 
     col.insert({"doc-1", {1.0F, 0.0F}, {{"category", "news"}, {"author", "alice"}}});
@@ -23,29 +18,31 @@ void testMetadataFiltering() {
     col.insert({"doc-3", {0.8F, 0.2F}, {{"category", "news"}, {"author", "carol"}}});
     col.insert({"doc-4", {0.7F, 0.3F}, {{"category", "tech"}, {"author", "alice"}}});
 
-    // Query with filter: category == news
-    auto results_news = col.search({1.0F, 0.0F}, 5, {{"category", "news"}});
-    assert(results_news.size() == 2);
-    assert(results_news[0].id == "doc-1");
-    assert(results_news[1].id == "doc-3");
-
-    // Query with multiple filters: category == news AND author == alice
-    auto results_alice_news = col.search({1.0F, 0.0F}, 5, {{"category", "news"}, {"author", "alice"}});
-    assert(results_alice_news.size() == 1);
-    assert(results_alice_news[0].id == "doc-1");
-
-    // Query with non-matching filter
-    auto results_empty = col.search({1.0F, 0.0F}, 5, {{"category", "sports"}});
-    assert(results_empty.empty());
-
-    // Query with empty filter (returns all sorted)
-    auto results_all = col.search({1.0F, 0.0F}, 2, {});
-    assert(results_all.size() == 2);
-    assert(results_all[0].id == "doc-1");
-    assert(results_all[1].id == "doc-2");
+    SECTION("single filter") {
+        auto results = col.search({1.0F, 0.0F}, 5, {{"category", "news"}});
+        REQUIRE(results.size() == 2);
+        CHECK(results[0].id == "doc-1");
+        CHECK(results[1].id == "doc-3");
+    }
+    SECTION("multiple filters are ANDed") {
+        auto results =
+            col.search({1.0F, 0.0F}, 5, {{"category", "news"}, {"author", "alice"}});
+        REQUIRE(results.size() == 1);
+        CHECK(results[0].id == "doc-1");
+    }
+    SECTION("non-matching filter") {
+        auto results = col.search({1.0F, 0.0F}, 5, {{"category", "sports"}});
+        CHECK(results.empty());
+    }
+    SECTION("empty filter returns all, sorted") {
+        auto results = col.search({1.0F, 0.0F}, 2, {});
+        REQUIRE(results.size() == 2);
+        CHECK(results[0].id == "doc-1");
+        CHECK(results[1].id == "doc-2");
+    }
 }
 
-void testEuclideanCollectionSearch() {
+TEST_CASE("euclidean collection ranks nearest first", "[filter]") {
     auto euclidean = std::make_shared<lattice::EuclideanDistance>();
     lattice::Collection col(euclidean);
 
@@ -53,34 +50,22 @@ void testEuclideanCollectionSearch() {
     col.insert({"point-near", {1.0F, 1.0F}, {}});
     col.insert({"point-far", {10.0F, 10.0F}, {}});
 
-    // Euclidean search: closest point (lowest score/distance) should be ranked first!
     auto results = col.search({0.0F, 0.0F}, 3);
-    assert(results.size() == 3);
-    assert(results[0].id == "point-origin");
-    assert(almostEqual(results[0].score, 0.0F));
-    assert(results[1].id == "point-near");
-    assert(results[2].id == "point-far");
+    REQUIRE(results.size() == 3);
+    CHECK(results[0].id == "point-origin");
+    CHECK(results[0].score == Catch::Approx(0.0F).margin(1e-5));
+    CHECK(results[1].id == "point-near");
+    CHECK(results[2].id == "point-far");
 }
 
-void testBatchInsert() {
+TEST_CASE("batch insert", "[filter]") {
     lattice::Collection col;
     std::vector<lattice::Document> batch = {
         {"b-1", {1.0F, 0.0F}, {{"k", "1"}}},
         {"b-2", {0.0F, 1.0F}, {{"k", "2"}}},
-        {"b-3", {0.5F, 0.5F}, {{"k", "3"}}}
-    };
+        {"b-3", {0.5F, 0.5F}, {{"k", "3"}}}};
 
     col.insertBatch(std::move(batch));
-    assert(col.size() == 3);
-    assert(col.find("b-2") != nullptr);
-}
-
-}  // namespace
-
-int main() {
-    testMetadataFiltering();
-    testEuclideanCollectionSearch();
-    testBatchInsert();
-    std::cout << "All filter and search tests passed!" << std::endl;
-    return 0;
+    CHECK(col.size() == 3);
+    CHECK(col.find("b-2") != nullptr);
 }

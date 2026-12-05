@@ -1,25 +1,20 @@
-#include <cassert>
-#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
 #include <lattice/collection.hpp>
 #include <lattice/distance/cosine_similarity.hpp>
 
-namespace {
-
-bool almostEqual(float lhs, float rhs, float epsilon = 1e-5F) {
-    return std::fabs(lhs - rhs) < epsilon;
-}
-
-void testCosineSimilarity() {
+TEST_CASE("cosine similarity of identical vectors is one", "[basic]") {
     lattice::CosineSimilarity similarity;
     const float score = similarity.compute({1.0F, 0.0F}, {1.0F, 0.0F});
-    assert(almostEqual(score, 1.0F));
+    CHECK(score == Catch::Approx(1.0F).margin(1e-5));
 }
 
-void testCollectionSearchRanksBySimilarity() {
+TEST_CASE("collection search ranks by similarity", "[basic]") {
     lattice::Collection collection;
 
     collection.insert({"doc-a", {1.0F, 0.0F}, {{"topic", "alpha"}}});
@@ -28,44 +23,27 @@ void testCollectionSearchRanksBySimilarity() {
 
     const auto results = collection.search({1.0F, 0.0F}, 2);
 
-    assert(results.size() == 2);
-    assert(results[0].id == "doc-a");
-    assert(results[1].id == "doc-c");
-    assert(results[0].metadata.at("topic") == "alpha");
+    REQUIRE(results.size() == 2);
+    CHECK(results[0].id == "doc-a");
+    CHECK(results[1].id == "doc-c");
+    CHECK(results[0].metadata.at("topic") == "alpha");
 }
 
-void testCollectionRejectsDimensionMismatch() {
+TEST_CASE("collection rejects dimension mismatch", "[basic]") {
     lattice::Collection collection;
     collection.insert({"doc-a", {1.0F, 0.0F}, {}});
 
-    bool threw = false;
-
-    try {
-        collection.insert({"doc-b", {1.0F, 0.0F, 0.5F}, {}});
-    } catch (const std::invalid_argument&) {
-        threw = true;
-    }
-
-    assert(threw);
+    CHECK_THROWS_AS(collection.insert({"doc-b", {1.0F, 0.0F, 0.5F}, {}}),
+                    std::invalid_argument);
 }
 
-void testCollectionRemove() {
+TEST_CASE("collection remove", "[basic]") {
     lattice::Collection collection;
     collection.insert({"doc-a", {1.0F, 0.0F}, {}});
     collection.insert({"doc-b", {0.0F, 1.0F}, {}});
 
-    assert(collection.remove("doc-a"));
-    assert(collection.find("doc-a") == nullptr);
-    assert(collection.size() == 1);
-    assert(!collection.remove("missing"));
-}
-
-}  // namespace
-
-int main() {
-    testCosineSimilarity();
-    testCollectionSearchRanksBySimilarity();
-    testCollectionRejectsDimensionMismatch();
-    testCollectionRemove();
-    return 0;
+    CHECK(collection.remove("doc-a"));
+    CHECK(collection.find("doc-a") == nullptr);
+    CHECK(collection.size() == 1);
+    CHECK_FALSE(collection.remove("missing"));
 }

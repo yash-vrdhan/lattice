@@ -1,103 +1,65 @@
-#include <cassert>
-#include <cmath>
-#include <iostream>
 #include <stdexcept>
 #include <vector>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
 
 #include <lattice/distance/cosine_similarity.hpp>
 #include <lattice/distance/dot_product.hpp>
 #include <lattice/distance/euclidean_distance.hpp>
 
-namespace {
+using Catch::Approx;
 
-bool almostEqual(float lhs, float rhs, float epsilon = 1e-5F) {
-    return std::fabs(lhs - rhs) < epsilon;
-}
-
-void testCosineSimilarity() {
+TEST_CASE("cosine similarity", "[distance]") {
     lattice::CosineSimilarity cosine;
-    assert(cosine.type() == lattice::MetricType::Cosine);
-    assert(cosine.isSimilarity());
+    CHECK(cosine.type() == lattice::MetricType::Cosine);
+    CHECK(cosine.isSimilarity());
 
-    // Parallel unit vectors
-    float score1 = cosine.compute({1.0F, 0.0F}, {1.0F, 0.0F});
-    assert(almostEqual(score1, 1.0F));
-
-    // Orthogonal vectors
-    float score2 = cosine.compute({1.0F, 0.0F}, {0.0F, 1.0F});
-    assert(almostEqual(score2, 0.0F));
-
-    // Opposite vectors
-    float score3 = cosine.compute({1.0F, 0.0F}, {-1.0F, 0.0F});
-    assert(almostEqual(score3, -1.0F));
-
-    // Dimension mismatch
-    bool threw = false;
-    try {
-        cosine.compute({1.0F, 0.0F}, {1.0F, 0.0F, 0.5F});
-    } catch (const std::invalid_argument&) {
-        threw = true;
+    SECTION("parallel unit vectors") {
+        CHECK(cosine.compute({1.0F, 0.0F}, {1.0F, 0.0F}) == Approx(1.0F).margin(1e-5));
     }
-    assert(threw);
-
-    // Empty vector
-    threw = false;
-    try {
-        cosine.compute({}, {});
-    } catch (const std::invalid_argument&) {
-        threw = true;
+    SECTION("orthogonal vectors") {
+        CHECK(cosine.compute({1.0F, 0.0F}, {0.0F, 1.0F}) == Approx(0.0F).margin(1e-5));
     }
-    assert(threw);
+    SECTION("opposite vectors") {
+        CHECK(cosine.compute({1.0F, 0.0F}, {-1.0F, 0.0F}) == Approx(-1.0F).margin(1e-5));
+    }
+    SECTION("dimension mismatch throws") {
+        CHECK_THROWS_AS(cosine.compute({1.0F, 0.0F}, {1.0F, 0.0F, 0.5F}),
+                        std::invalid_argument);
+    }
+    SECTION("empty vectors throw") {
+        CHECK_THROWS_AS(cosine.compute({}, {}), std::invalid_argument);
+    }
 }
 
-void testEuclideanDistance() {
+TEST_CASE("euclidean distance", "[distance]") {
     lattice::EuclideanDistance euclidean;
-    assert(euclidean.type() == lattice::MetricType::Euclidean);
-    assert(!euclidean.isSimilarity());
+    CHECK(euclidean.type() == lattice::MetricType::Euclidean);
+    CHECK_FALSE(euclidean.isSimilarity());
 
-    // Same point -> distance 0
-    float d1 = euclidean.compute({1.0F, 2.0F, 3.0F}, {1.0F, 2.0F, 3.0F});
-    assert(almostEqual(d1, 0.0F));
-
-    // 3-4-5 right triangle
-    float d2 = euclidean.compute({0.0F, 0.0F}, {3.0F, 4.0F});
-    assert(almostEqual(d2, 5.0F));
-
-    // Dimension mismatch
-    bool threw = false;
-    try {
-        euclidean.compute({1.0F}, {1.0F, 2.0F});
-    } catch (const std::invalid_argument&) {
-        threw = true;
+    SECTION("same point is distance zero") {
+        CHECK(euclidean.compute({1.0F, 2.0F, 3.0F}, {1.0F, 2.0F, 3.0F}) ==
+              Approx(0.0F).margin(1e-5));
     }
-    assert(threw);
+    SECTION("3-4-5 right triangle") {
+        CHECK(euclidean.compute({0.0F, 0.0F}, {3.0F, 4.0F}) == Approx(5.0F).margin(1e-5));
+    }
+    SECTION("dimension mismatch throws") {
+        CHECK_THROWS_AS(euclidean.compute({1.0F}, {1.0F, 2.0F}), std::invalid_argument);
+    }
 }
 
-void testDotProductDistance() {
+TEST_CASE("dot product", "[distance]") {
     lattice::DotProductDistance dot;
-    assert(dot.type() == lattice::MetricType::DotProduct);
-    assert(dot.isSimilarity());
+    CHECK(dot.type() == lattice::MetricType::DotProduct);
+    CHECK(dot.isSimilarity());
 
-    float p1 = dot.compute({1.0F, 2.0F, 3.0F}, {4.0F, 5.0F, 6.0F});
-    // 1*4 + 2*5 + 3*6 = 4 + 10 + 18 = 32
-    assert(almostEqual(p1, 32.0F));
-
-    // Dimension mismatch
-    bool threw = false;
-    try {
-        dot.compute({1.0F}, {1.0F, 2.0F});
-    } catch (const std::invalid_argument&) {
-        threw = true;
+    SECTION("1*4 + 2*5 + 3*6 = 32") {
+        CHECK(dot.compute({1.0F, 2.0F, 3.0F}, {4.0F, 5.0F, 6.0F}) ==
+              Approx(32.0F).margin(1e-5));
     }
-    assert(threw);
-}
-
-}  // namespace
-
-int main() {
-    testCosineSimilarity();
-    testEuclideanDistance();
-    testDotProductDistance();
-    std::cout << "All distance metric tests passed!" << std::endl;
-    return 0;
+    SECTION("dimension mismatch throws") {
+        CHECK_THROWS_AS(dot.compute({1.0F}, {1.0F, 2.0F}), std::invalid_argument);
+    }
 }

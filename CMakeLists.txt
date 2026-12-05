@@ -6,6 +6,39 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(LATTICE_IS_TOP_LEVEL ON)
+else()
+    set(LATTICE_IS_TOP_LEVEL OFF)
+endif()
+
+if(LATTICE_IS_TOP_LEVEL AND NOT EMSCRIPTEN)
+    set(LATTICE_BUILD_TESTS_DEFAULT ON)
+else()
+    set(LATTICE_BUILD_TESTS_DEFAULT OFF)
+endif()
+
+option(LATTICE_BUILD_TESTS "Build the Catch2 test suite" ${LATTICE_BUILD_TESTS_DEFAULT})
+option(LATTICE_WARNINGS "Enable -Wall -Wextra -Wpedantic on Lattice targets" ON)
+option(LATTICE_WERROR "Treat warnings as errors (CI)" OFF)
+option(LATTICE_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+
+# Applies warning flags to a target we build ourselves (not to Catch2).
+function(lattice_configure_target target)
+    if(LATTICE_WARNINGS)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        if(LATTICE_WERROR)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
+    endif()
+endfunction()
+
+# Sanitizers apply globally so Catch2 is instrumented too.
+if(LATTICE_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 add_library(lattice
     src/collection/collection.cpp
     src/distance/cosine_similarity.cpp
@@ -23,6 +56,7 @@ target_include_directories(lattice
 )
 
 target_compile_features(lattice PUBLIC cxx_std_17)
+lattice_configure_target(lattice)
 
 # WebAssembly target using Emscripten Embind
 if(EMSCRIPTEN)
@@ -50,24 +84,27 @@ if(EMSCRIPTEN)
     )
 endif()
 
-enable_testing()
+if(LATTICE_BUILD_TESTS)
+    enable_testing()
+    include(FetchContent)
+    FetchContent_Declare(
+        Catch2
+        GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+        GIT_TAG v3.9.1
+        GIT_SHALLOW ON
+    )
+    FetchContent_MakeAvailable(Catch2)
+    list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
+    include(Catch)
 
-add_executable(lattice_basic_test tests/basic_test.cpp)
-target_link_libraries(lattice_basic_test PRIVATE lattice)
-add_test(NAME lattice_basic_test COMMAND lattice_basic_test)
-
-add_executable(lattice_storage_test tests/storage_test.cpp)
-target_link_libraries(lattice_storage_test PRIVATE lattice)
-add_test(NAME lattice_storage_test COMMAND lattice_storage_test)
-
-add_executable(lattice_distance_test tests/distance_test.cpp)
-target_link_libraries(lattice_distance_test PRIVATE lattice)
-add_test(NAME lattice_distance_test COMMAND lattice_distance_test)
-
-add_executable(lattice_filter_test tests/filter_test.cpp)
-target_link_libraries(lattice_filter_test PRIVATE lattice)
-add_test(NAME lattice_filter_test COMMAND lattice_filter_test)
-
-add_executable(lattice_db_test tests/lattice_db_test.cpp)
-target_link_libraries(lattice_db_test PRIVATE lattice)
-add_test(NAME lattice_db_test COMMAND lattice_db_test)
+    add_executable(lattice_tests
+        tests/basic_test.cpp
+        tests/distance_test.cpp
+        tests/filter_test.cpp
+        tests/lattice_db_test.cpp
+        tests/storage_test.cpp
+    )
+    target_link_libraries(lattice_tests PRIVATE lattice Catch2::Catch2WithMain)
+    lattice_configure_target(lattice_tests)
+    catch_discover_tests(lattice_tests)
+endif()
