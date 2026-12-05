@@ -119,9 +119,9 @@ TEST_CASE("collection save and load", "[storage]") {
     CHECK(col2.size() == 3);
     REQUIRE(col2.dimension().has_value());
     CHECK(*col2.dimension() == 2);
-    REQUIRE(col2.find("doc-a") != nullptr);
-    CHECK(col2.find("doc-b") != nullptr);
-    CHECK(col2.find("doc-c") != nullptr);
+    REQUIRE(col2.find("doc-a").has_value());
+    CHECK(col2.find("doc-b").has_value());
+    CHECK(col2.find("doc-c").has_value());
     CHECK(col2.find("doc-a")->metadata.at("topic") == "alpha");
 
     auto results1 = col1.search({1.0F, 0.0F}, 2);

@@ -1,83 +1,122 @@
 #include <lattice/search/flat_search.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
-#include <utility>
+
+#include <lattice/distance/kernels.hpp>
 
 namespace lattice {
 
-namespace {
+FlatSearch::FlatSearch(MetricType metric) : metric_(metric) {}
 
-bool matchesFilter(const Metadata& doc_meta, const Metadata& filter) {
-    if (filter.empty()) {
-        return true;
+void FlatSearch::add(std::size_t slot, const float* vec, std::size_t dim) {
+    if (slot != count_) {
+        throw std::invalid_argument("slot must equal size()");
     }
-    for (const auto& [key, value] : filter) {
-        auto it = doc_meta.find(key);
-        if (it == doc_meta.end() || it->second != value) {
-            return false;
-        }
+    if (dim == 0) {
+        throw std::invalid_argument("vector dimension cannot be zero");
     }
-    return true;
+    if (count_ == 0) {
+        dim_ = dim;
+    } else if (dim != dim_) {
+        throw std::invalid_argument("vector dimension mismatch");
+    }
+    data_.insert(data_.end(), vec, vec + dim);
+    ++count_;
 }
 
-}  // namespace
-
-FlatSearch::FlatSearch(std::shared_ptr<DistanceMetric> metric)
-    : metric_(std::move(metric)) {
-    if (!metric_) {
-        throw std::invalid_argument("distance metric cannot be null");
+std::vector<Hit> FlatSearch::search(const float* q, std::size_t dim, std::size_t k,
+                                    const SlotFilter* filter) const {
+    if (count_ == 0 || k == 0) {
+        return {};
     }
-}
-
-FlatSearch::FlatSearch(CosineSimilarity similarity)
-    : metric_(std::make_shared<CosineSimilarity>(std::move(similarity))) {}
-
-std::vector<SearchResult> FlatSearch::search(
-    const std::vector<Document>& documents,
-    const std::vector<float>& query,
-    std::size_t top_k,
-    const Metadata& filter) const {
-    std::vector<SearchResult> results;
-
-    if (documents.empty() || top_k == 0) {
-        return results;
+    if (dim != dim_) {
+        throw std::invalid_argument("query dimension mismatch");
     }
 
-    results.reserve(documents.size());
+    std::vector<Hit> hits;
+    hits.reserve(count_);
+    const float qnorm = kernels::norm(q, dim_);
 
-    for (const auto& document : documents) {
-        if (!matchesFilter(document.metadata, filter)) {
+    for (std::size_t slot = 0; slot < count_; ++slot) {
+        if (filter != nullptr && !(*filter)(slot)) {
             continue;
         }
-
-        results.push_back(SearchResult{
-            document.id,
-            metric_->compute(document.embedding, query),
-            document.metadata,
-        });
-    }
-
-    if (results.empty()) {
-        return results;
-    }
-
-    const auto result_count = std::min(top_k, results.size());
-    const bool is_similarity = metric_->isSimilarity();
-
-    std::partial_sort(
-        results.begin(),
-        results.begin() + static_cast<std::ptrdiff_t>(result_count),
-        results.end(),
-        [is_similarity](const SearchResult& lhs, const SearchResult& rhs) {
-            if (is_similarity) {
-                return lhs.score > rhs.score;
+        const float* row = data_.data() + slot * dim_;
+        float score = 0.0F;
+        switch (metric_) {
+            case MetricType::Cosine: {
+                const float denom = qnorm * kernels::norm(row, dim_);
+                score = denom > 0.0F ? kernels::dot(row, q, dim_) / denom : 0.0F;
+                break;
             }
-            return lhs.score < rhs.score;
-        });
-    results.resize(result_count);
+            case MetricType::Euclidean:
+                score = std::sqrt(kernels::l2sq(row, q, dim_));
+                break;
+            case MetricType::DotProduct:
+                score = kernels::dot(row, q, dim_);
+                break;
+        }
+        hits.push_back(Hit{slot, score});
+    }
 
-    return results;
+    const bool similarity = metric_ != MetricType::Euclidean;
+    const auto better = [similarity](const Hit& a, const Hit& b) {
+        if (a.score != b.score) {
+            return similarity ? a.score > b.score : a.score < b.score;
+        }
+        return a.slot < b.slot;
+    };
+    const std::size_t n = std::min(k, hits.size());
+    std::partial_sort(hits.begin(), hits.begin() + static_cast<std::ptrdiff_t>(n),
+                      hits.end(), better);
+    hits.resize(n);
+    return hits;
+}
+
+const float* FlatSearch::vector(std::size_t slot) const {
+    if (slot >= count_) {
+        throw std::out_of_range("slot out of range");
+    }
+    return data_.data() + slot * dim_;
+}
+
+void FlatSearch::update(std::size_t slot, const float* vec, std::size_t dim) {
+    if (slot >= count_) {
+        throw std::out_of_range("slot out of range");
+    }
+    if (dim != dim_) {
+        throw std::invalid_argument("vector dimension mismatch");
+    }
+    std::copy(vec, vec + dim, data_.begin() + static_cast<std::ptrdiff_t>(slot * dim_));
+}
+
+void FlatSearch::removeSwap(std::size_t slot) {
+    if (slot >= count_) {
+        throw std::out_of_range("slot out of range");
+    }
+    const std::size_t last = count_ - 1;
+    if (slot != last) {
+        std::copy(data_.begin() + static_cast<std::ptrdiff_t>(last * dim_),
+                  data_.begin() + static_cast<std::ptrdiff_t>((last + 1) * dim_),
+                  data_.begin() + static_cast<std::ptrdiff_t>(slot * dim_));
+    }
+    data_.resize(last * dim_);
+    --count_;
+    if (count_ == 0) {
+        dim_ = 0;
+    }
+}
+
+void FlatSearch::clear() {
+    data_.clear();
+    count_ = 0;
+    dim_ = 0;
+}
+
+void FlatSearch::reserve(std::size_t n, std::size_t dim) {
+    data_.reserve(n * dim);
 }
 
 }  // namespace lattice

@@ -32,7 +32,7 @@ TEST_CASE("collection lifecycle", "[db]") {
 
     auto& notes = db.getCollection("notes");
     CHECK(notes.size() == 1);
-    CHECK(notes.find("note-1") != nullptr);
+    CHECK(notes.find("note-1").has_value());
 
     CHECK(db.dropCollection("notes"));
     CHECK_FALSE(db.hasCollection("notes"));
@@ -96,6 +96,6 @@ TEST_CASE("database file save and load", "[db]") {
         REQUIRE(db.hasCollection("items"));
         auto& col = db.getCollection("items");
         CHECK(col.size() == 1);
-        CHECK(col.find("item-1") != nullptr);
+        CHECK(col.find("item-1").has_value());
     }
 }

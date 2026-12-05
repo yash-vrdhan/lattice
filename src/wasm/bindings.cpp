@@ -128,10 +128,11 @@ public:
     }
 
     emscripten::val find(const std::string& id) const {
-        const auto* doc = col_->find(id);
-        if (!doc) {
+        const auto found = col_->find(id);
+        if (!found) {
             return emscripten::val::null();
         }
+        const auto* doc = &*found;
         emscripten::val obj = emscripten::val::object();
         obj.set("id", doc->id);
         obj.set("metadata", metadataToJs(doc->metadata));

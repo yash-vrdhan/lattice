@@ -1,37 +1,37 @@
 #pragma once
 
 #include <cstddef>
-#include <memory>
-#include <string>
 #include <vector>
 
-#include <lattice/distance/cosine_similarity.hpp>
 #include <lattice/distance/distance_metric.hpp>
-#include <lattice/document.hpp>
-#include <lattice/metadata.hpp>
+#include <lattice/search/search_engine.hpp>
+#include <lattice/search/search_result.hpp>
 
 namespace lattice {
 
-struct SearchResult {
-    std::string id;
-    float score;
-    Metadata metadata;
-};
-
-class FlatSearch {
+// Exact brute-force search over one contiguous row-major buffer.
+class FlatSearch : public SearchEngine {
 public:
-    explicit FlatSearch(std::shared_ptr<DistanceMetric> metric = std::make_shared<CosineSimilarity>());
-    explicit FlatSearch(CosineSimilarity similarity);
+    explicit FlatSearch(MetricType metric = MetricType::Cosine);
 
-    std::vector<SearchResult> search(const std::vector<Document>& documents,
-                                     const std::vector<float>& query,
-                                     std::size_t top_k,
-                                     const Metadata& filter = {}) const;
+    void add(std::size_t slot, const float* vec, std::size_t dim) override;
+    std::vector<Hit> search(const float* q, std::size_t dim, std::size_t k,
+                            const SlotFilter* filter = nullptr) const override;
+    std::size_t size() const noexcept override { return count_; }
+    const float* vector(std::size_t slot) const override;
+    void update(std::size_t slot, const float* vec, std::size_t dim) override;
+    void removeSwap(std::size_t slot) override;
+    void clear() override;
+    void reserve(std::size_t n, std::size_t dim) override;
+    std::size_t dimension() const noexcept override { return dim_; }
 
-    const DistanceMetric& metric() const noexcept { return *metric_; }
+    MetricType metricType() const noexcept { return metric_; }
 
 private:
-    std::shared_ptr<DistanceMetric> metric_;
+    MetricType metric_;
+    std::size_t dim_ = 0;
+    std::size_t count_ = 0;
+    std::vector<float> data_;  // count_ * dim_ floats, row-major by slot
 };
 
 }  // namespace lattice

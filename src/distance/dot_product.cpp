@@ -2,6 +2,8 @@
 
 #include <stdexcept>
 
+#include <lattice/distance/kernels.hpp>
+
 namespace lattice {
 
 float DotProductDistance::compute(const std::vector<float>& lhs,
@@ -14,12 +16,7 @@ float DotProductDistance::compute(const std::vector<float>& lhs,
         throw std::invalid_argument("dot product requires equal dimensions");
     }
 
-    float dot_product = 0.0F;
-    for (std::size_t i = 0; i < lhs.size(); ++i) {
-        dot_product += lhs[i] * rhs[i];
-    }
-
-    return dot_product;
+    return kernels::dot(lhs.data(), rhs.data(), lhs.size());
 }
 
 }  // namespace lattice

@@ -3,6 +3,8 @@
 #include <cmath>
 #include <stdexcept>
 
+#include <lattice/distance/kernels.hpp>
+
 namespace lattice {
 
 float CosineSimilarity::compute(const std::vector<float>& lhs,
@@ -15,15 +17,9 @@ float CosineSimilarity::compute(const std::vector<float>& lhs,
         throw std::invalid_argument("cosine similarity requires equal dimensions");
     }
 
-    float dot_product = 0.0F;
-    float lhs_norm = 0.0F;
-    float rhs_norm = 0.0F;
-
-    for (std::size_t i = 0; i < lhs.size(); ++i) {
-        dot_product += lhs[i] * rhs[i];
-        lhs_norm += lhs[i] * lhs[i];
-        rhs_norm += rhs[i] * rhs[i];
-    }
+    const float dot_product = kernels::dot(lhs.data(), rhs.data(), lhs.size());
+    const float lhs_norm = kernels::dot(lhs.data(), lhs.data(), lhs.size());
+    const float rhs_norm = kernels::dot(rhs.data(), rhs.data(), rhs.size());
 
     if (lhs_norm == 0.0F || rhs_norm == 0.0F) {
         throw std::invalid_argument("cosine similarity requires non-zero vectors");

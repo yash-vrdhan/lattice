@@ -9,160 +9,245 @@
 
 namespace lattice {
 
-Collection::Collection()
-    : search_engine_(std::make_shared<CosineSimilarity>()) {}
+namespace {
 
-Collection::Collection(std::shared_ptr<DistanceMetric> metric)
-    : search_engine_(std::move(metric)) {}
+// The single place engines are constructed from an IndexConfig. HnswSearch
+// will be added here.
+std::unique_ptr<SearchEngine> makeEngine(const IndexConfig& config, MetricType metric) {
+    switch (config.type) {
+        case IndexType::Flat:
+            return std::make_unique<FlatSearch>(metric);
+        case IndexType::Hnsw:
+            throw std::invalid_argument("HNSW not available yet");
+    }
+    throw std::invalid_argument("unknown index type");
+}
+
+}  // namespace
+
+Collection::Collection() : Collection(std::make_shared<CosineSimilarity>()) {}
+
+Collection::Collection(std::shared_ptr<DistanceMetric> metric, IndexConfig config)
+    : metric_(std::move(metric)), config_(config) {
+    if (!metric_) {
+        throw std::invalid_argument("distance metric cannot be null");
+    }
+    engine_ = makeEngine(config_, metric_->type());
+}
+
+void Collection::addDocument(Document&& document) {
+    const std::size_t slot = ids_.size();
+    engine_->add(slot, document.embedding.data(), document.embedding.size());
+    if (!dimension_.has_value()) {
+        dimension_ = document.embedding.size();
+    }
+    slot_of_.emplace(document.id, slot);
+    ids_.push_back(std::move(document.id));
+    metadata_.push_back(std::move(document.metadata));
+}
 
 void Collection::insert(Document document) {
     validateDocument(document);
 
-    if (find(document.id) != nullptr) {
+    if (slot_of_.count(document.id) != 0) {
         throw std::invalid_argument("document id already exists");
     }
 
-    if (!dimension_.has_value()) {
-        dimension_ = document.embedding.size();
-    }
-
-    documents_.push_back(std::move(document));
+    addDocument(std::move(document));
 }
 
 void Collection::insertBatch(std::vector<Document> documents) {
+    if (!documents.empty() && !documents.front().embedding.empty()) {
+        engine_->reserve(ids_.size() + documents.size(), documents.front().embedding.size());
+    }
     for (auto& document : documents) {
         validateDocument(document);
 
-        if (find(document.id) != nullptr) {
+        if (slot_of_.count(document.id) != 0) {
             throw std::invalid_argument("document id already exists: " + document.id);
         }
 
-        if (!dimension_.has_value()) {
-            dimension_ = document.embedding.size();
-        }
-
-        documents_.push_back(std::move(document));
+        addDocument(std::move(document));
     }
 }
 
 void Collection::update(Document document) {
     validateDocument(document);
 
-    for (auto& existing : documents_) {
-        if (existing.id == document.id) {
-            existing = std::move(document);
-            return;
-        }
+    const auto it = slot_of_.find(document.id);
+    if (it == slot_of_.end()) {
+        throw std::invalid_argument("document id does not exist");
     }
 
-    throw std::invalid_argument("document id does not exist");
+    const std::size_t slot = it->second;
+    engine_->update(slot, document.embedding.data(), document.embedding.size());
+    metadata_[slot] = std::move(document.metadata);
 }
 
 bool Collection::remove(const std::string& id) {
-    for (auto it = documents_.begin(); it != documents_.end(); ++it) {
-        if (it->id == id) {
-            documents_.erase(it);
-            recomputeDimension();
-            return true;
-        }
+    const auto it = slot_of_.find(id);
+    if (it == slot_of_.end()) {
+        return false;
     }
 
-    return false;
+    const std::size_t slot = it->second;
+    const std::size_t last = ids_.size() - 1;
+
+    engine_->removeSwap(slot);
+    slot_of_.erase(it);
+    if (slot != last) {
+        // The engine moved the last slot into `slot`; mirror that here.
+        ids_[slot] = std::move(ids_[last]);
+        metadata_[slot] = std::move(metadata_[last]);
+        slot_of_[ids_[slot]] = slot;
+    }
+    ids_.pop_back();
+    metadata_.pop_back();
+
+    if (ids_.empty()) {
+        dimension_.reset();
+    }
+    return true;
 }
 
-const Document* Collection::find(const std::string& id) const {
-    for (const auto& document : documents_) {
-        if (document.id == id) {
-            return &document;
-        }
+std::optional<Document> Collection::find(const std::string& id) const {
+    const auto it = slot_of_.find(id);
+    if (it == slot_of_.end()) {
+        return std::nullopt;
     }
 
-    return nullptr;
+    const std::size_t slot = it->second;
+    const float* vec = engine_->vector(slot);
+    return Document{ids_[slot],
+                    std::vector<float>(vec, vec + engine_->dimension()),
+                    metadata_[slot]};
+}
+
+std::vector<Document> Collection::documents() const {
+    std::vector<Document> docs;
+    docs.reserve(ids_.size());
+    const std::size_t dim = engine_->dimension();
+    for (std::size_t slot = 0; slot < ids_.size(); ++slot) {
+        const float* vec = engine_->vector(slot);
+        docs.push_back(Document{ids_[slot], std::vector<float>(vec, vec + dim), metadata_[slot]});
+    }
+    return docs;
 }
 
 std::vector<SearchResult> Collection::search(const std::vector<float>& query,
                                              std::size_t top_k,
                                              const Metadata& filter) const {
     validateQuery(query);
-    return search_engine_.search(documents_, query, top_k, filter);
+
+    SlotFilter slot_filter;
+    if (!filter.empty()) {
+        slot_filter = [this, &filter](std::size_t slot) {
+            const Metadata& meta = metadata_[slot];
+            for (const auto& [key, value] : filter) {
+                const auto it = meta.find(key);
+                if (it == meta.end() || it->second != value) {
+                    return false;
+                }
+            }
+            return true;
+        };
+    }
+
+    const auto hits = engine_->search(query.data(), query.size(), top_k,
+                                      filter.empty() ? nullptr : &slot_filter);
+
+    std::vector<SearchResult> results;
+    results.reserve(hits.size());
+    for (const Hit& hit : hits) {
+        results.push_back(SearchResult{ids_[hit.slot], hit.score, metadata_[hit.slot]});
+    }
+    return results;
 }
 
 void Collection::save(const StorageEngine& engine, const std::string& path) const {
-    engine.save(path, documents_);
+    engine.save(path, documents());
 }
 
 void Collection::load(const StorageEngine& engine, const std::string& path) {
-    auto docs = engine.load(path);
-
-    std::optional<std::size_t> expected_dim;
-    std::unordered_set<std::string> seen_ids;
-    seen_ids.reserve(docs.size());
-
-    for (const auto& doc : docs) {
-        if (doc.id.empty()) {
-            throw std::invalid_argument("loaded document id cannot be empty");
-        }
-        if (!seen_ids.insert(doc.id).second) {
-            throw std::invalid_argument("loaded document has duplicate id: " + doc.id);
-        }
-        if (doc.embedding.empty()) {
-            throw std::invalid_argument("loaded document embedding cannot be empty");
-        }
-        if (!expected_dim.has_value()) {
-            expected_dim = doc.embedding.size();
-        } else if (doc.embedding.size() != *expected_dim) {
-            throw std::invalid_argument("loaded document embedding dimension mismatch");
-        }
-    }
-
-    documents_ = std::move(docs);
-    recomputeDimension();
+    adopt(engine.load(path), "loaded");
 }
 
 std::vector<uint8_t> Collection::serialize(const BinaryStorage& storage) const {
-    return storage.serialize(documents_);
+    return storage.serialize(documents());
 }
 
 void Collection::deserialize(const BinaryStorage& storage, const uint8_t* data, std::size_t size) {
-    auto docs = storage.deserialize(data, size);
-
-    std::optional<std::size_t> expected_dim;
-    std::unordered_set<std::string> seen_ids;
-    seen_ids.reserve(docs.size());
-
-    for (const auto& doc : docs) {
-        if (doc.id.empty()) {
-            throw std::invalid_argument("deserialized document id cannot be empty");
-        }
-        if (!seen_ids.insert(doc.id).second) {
-            throw std::invalid_argument("deserialized document has duplicate id: " + doc.id);
-        }
-        if (doc.embedding.empty()) {
-            throw std::invalid_argument("deserialized document embedding cannot be empty");
-        }
-        if (!expected_dim.has_value()) {
-            expected_dim = doc.embedding.size();
-        } else if (doc.embedding.size() != *expected_dim) {
-            throw std::invalid_argument("deserialized document embedding dimension mismatch");
-        }
-    }
-
-    documents_ = std::move(docs);
-    recomputeDimension();
+    adopt(storage.deserialize(data, size), "deserialized");
 }
 
 void Collection::deserialize(const BinaryStorage& storage, const std::vector<uint8_t>& bytes) {
     deserialize(storage, bytes.data(), bytes.size());
 }
 
-std::size_t Collection::size() const noexcept { return documents_.size(); }
+// Validates `docs` as a whole, then replaces the collection contents. The
+// collection is left untouched if validation or construction throws.
+void Collection::adopt(std::vector<Document> docs, const char* what) {
+    const std::string prefix = what;
+    std::optional<std::size_t> expected_dim;
+    std::unordered_set<std::string> seen_ids;
+    seen_ids.reserve(docs.size());
+
+    for (const auto& doc : docs) {
+        if (doc.id.empty()) {
+            throw std::invalid_argument(prefix + " document id cannot be empty");
+        }
+        if (!seen_ids.insert(doc.id).second) {
+            throw std::invalid_argument(prefix + " document has duplicate id: " + doc.id);
+        }
+        if (doc.embedding.empty()) {
+            throw std::invalid_argument(prefix + " document embedding cannot be empty");
+        }
+        if (!expected_dim.has_value()) {
+            expected_dim = doc.embedding.size();
+        } else if (doc.embedding.size() != *expected_dim) {
+            throw std::invalid_argument(prefix + " document embedding dimension mismatch");
+        }
+    }
+
+    auto engine = makeEngine(config_, metric_->type());
+    if (expected_dim.has_value()) {
+        engine->reserve(docs.size(), *expected_dim);
+    }
+
+    std::vector<std::string> ids;
+    std::vector<Metadata> metadata;
+    std::unordered_map<std::string, std::size_t> slot_of;
+    ids.reserve(docs.size());
+    metadata.reserve(docs.size());
+    slot_of.reserve(docs.size());
+
+    for (auto& doc : docs) {
+        const std::size_t slot = ids.size();
+        engine->add(slot, doc.embedding.data(), doc.embedding.size());
+        slot_of.emplace(doc.id, slot);
+        ids.push_back(std::move(doc.id));
+        metadata.push_back(std::move(doc.metadata));
+    }
+
+    engine_ = std::move(engine);
+    ids_ = std::move(ids);
+    metadata_ = std::move(metadata);
+    slot_of_ = std::move(slot_of);
+    dimension_ = expected_dim;
+}
+
+std::size_t Collection::size() const noexcept { return ids_.size(); }
 
 std::optional<std::size_t> Collection::dimension() const noexcept {
     return dimension_;
 }
 
 const DistanceMetric& Collection::metric() const noexcept {
-    return search_engine_.metric();
+    return *metric_;
+}
+
+void Collection::setEfSearch(std::size_t ef) {
+    config_.hnsw.ef_search = ef;  // no engine consumes it yet (Flat ignores it)
 }
 
 void Collection::validateDocument(const Document& document) const {
@@ -191,15 +276,6 @@ void Collection::validateQuery(const std::vector<float>& query) const {
     if (query.size() != *dimension_) {
         throw std::invalid_argument("query embedding dimension mismatch");
     }
-}
-
-void Collection::recomputeDimension() {
-    if (documents_.empty()) {
-        dimension_.reset();
-        return;
-    }
-
-    dimension_ = documents_.front().embedding.size();
 }
 
 }  // namespace lattice

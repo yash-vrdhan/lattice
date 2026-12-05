@@ -74,7 +74,10 @@ Non-responsibilities:
 class Collection
 {
 private:
-    std::vector<Document> documents;
+    std::unique_ptr<SearchEngine> engine;          // owns the vectors
+    std::vector<std::string> ids;                  // by slot
+    std::vector<Metadata> metadata;                // by slot
+    std::unordered_map<std::string, std::size_t> slot_of;
 };
 ```
 
@@ -84,6 +87,9 @@ Responsibilities:
 - Remove documents
 - Update documents
 - Search documents
+
+`find()` returns a materialized `std::optional<Document>` and `documents()`
+returns copies, because the vectors live in the engine.
 
 `Collection` should own the logical data model, but delegate retrieval to a
 search engine abstraction.
@@ -129,20 +135,45 @@ Possible future extensions:
 
 ### `SearchEngine`
 
-Search behavior should be defined behind an interface.
+Search behavior is defined behind an interface
+(`include/lattice/search/search_engine.hpp`). The engine **owns the vectors**:
+exactly one contiguous, row-major copy per vector, addressed by dense slot. The
+`Collection` owns ids, metadata and an `id -> slot` map and never stores a
+second copy of the embedding.
 
 ```cpp
-class SearchEngine
-{
+struct Hit { std::size_t slot; float score; };
+using SlotFilter = std::function<bool(std::size_t slot)>;
+
+class SearchEngine {
 public:
-    virtual SearchResult search(...) = 0;
+    virtual void add(std::size_t slot, const float* vec, std::size_t dim) = 0;  // slot == size()
+    virtual std::vector<Hit> search(const float* q, std::size_t dim, std::size_t k,
+                                    const SlotFilter* filter = nullptr) const = 0;
+    virtual std::size_t size() const noexcept = 0;
+    virtual const float* vector(std::size_t slot) const = 0;
+    virtual void update(std::size_t slot, const float* vec, std::size_t dim);  // default throws
+    virtual void removeSwap(std::size_t slot);   // last slot moves into `slot`; default throws
+    virtual void clear() = 0;
+    virtual void reserve(std::size_t n, std::size_t dim);
+    virtual std::size_t dimension() const noexcept = 0;
 };
 ```
 
+- `search` returns `Hit`s sorted best-first. Cosine and dot product scores are
+  similarities (higher is better); Euclidean is the true L2 distance (lower is
+  better).
+- The Collection turns the metadata filter into a `SlotFilter` and converts
+  hits into `SearchResult` (id + metadata copy) only for the k winners.
+- The Collection builds its engine in one factory function from `IndexConfig`;
+  this is where `HnswSearch` plugs in later.
+- `FlatSearch` (exact brute force) is the only implementation today. Distance
+  kernels (`dot`, `l2sq`, `norm`, `normalize`) live in
+  `include/lattice/distance/kernels.hpp` and are written for auto-vectorization.
+
 Why this matters:
 
-- `FlatSearch` can power v1.
-- `HNSWSearch` can be introduced later without changing the collection API.
+- `HNSWSearch` can be introduced without changing the collection API.
 - More advanced strategies such as IVF or PQ can fit the same contract.
 
 This is a straightforward strategy pattern: the collection uses a search

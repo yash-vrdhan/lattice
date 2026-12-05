@@ -67,5 +67,5 @@ TEST_CASE("batch insert", "[filter]") {
 
     col.insertBatch(std::move(batch));
     CHECK(col.size() == 3);
-    CHECK(col.find("b-2") != nullptr);
+    CHECK(col.find("b-2").has_value());
 }

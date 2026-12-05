@@ -3,6 +3,8 @@
 #include <cmath>
 #include <stdexcept>
 
+#include <lattice/distance/kernels.hpp>
+
 namespace lattice {
 
 float EuclideanDistance::compute(const std::vector<float>& lhs,
@@ -15,13 +17,7 @@ float EuclideanDistance::compute(const std::vector<float>& lhs,
         throw std::invalid_argument("euclidean distance requires equal dimensions");
     }
 
-    float sum_sq = 0.0F;
-    for (std::size_t i = 0; i < lhs.size(); ++i) {
-        const float diff = lhs[i] - rhs[i];
-        sum_sq += diff * diff;
-    }
-
-    return std::sqrt(sum_sq);
+    return std::sqrt(kernels::l2sq(lhs.data(), rhs.data(), lhs.size()));
 }
 
 }  // namespace lattice

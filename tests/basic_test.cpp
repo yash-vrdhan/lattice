@@ -43,7 +43,37 @@ TEST_CASE("collection remove", "[basic]") {
     collection.insert({"doc-b", {0.0F, 1.0F}, {}});
 
     CHECK(collection.remove("doc-a"));
-    CHECK(collection.find("doc-a") == nullptr);
+    CHECK(!collection.find("doc-a").has_value());
     CHECK(collection.size() == 1);
     CHECK_FALSE(collection.remove("missing"));
+}
+
+TEST_CASE("remove swaps the last slot into the freed slot", "[basic]") {
+    lattice::Collection collection;
+    collection.insert({"a", {1.0F, 0.0F}, {{"k", "a"}}});
+    collection.insert({"b", {0.0F, 1.0F}, {{"k", "b"}}});
+    collection.insert({"c", {1.0F, 1.0F}, {{"k", "c"}}});
+
+    REQUIRE(collection.remove("a"));  // "c" moves into slot 0
+
+    const auto c = collection.find("c");
+    REQUIRE(c.has_value());
+    CHECK(c->metadata.at("k") == "c");
+    CHECK(c->embedding.size() == 2);
+
+    const auto results = collection.search({1.0F, 1.0F}, 5);
+    REQUIRE(results.size() == 2);
+    CHECK(results[0].id == "c");
+    CHECK(results[1].id == "b");
+    CHECK(collection.remove("b"));
+    CHECK(collection.remove("c"));
+    CHECK_FALSE(collection.dimension().has_value());
+}
+
+TEST_CASE("HNSW index type is not available yet", "[basic]") {
+    lattice::IndexConfig config;
+    config.type = lattice::IndexType::Hnsw;
+    CHECK_THROWS_AS(
+        lattice::Collection(std::make_shared<lattice::CosineSimilarity>(), config),
+        std::invalid_argument);
 }
