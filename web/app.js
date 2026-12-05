@@ -26,7 +26,6 @@ worker.onmessage = (e) => {
     case 'ready':
       ready = true;
       setProgress(null);
-      if (m.shim) setStatus('Model ready (using the temporary JS shim, not the WASM engine).');
       buildAll();
       break;
     case 'embed-progress':

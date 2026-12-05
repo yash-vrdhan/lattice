@@ -43,7 +43,7 @@ async function init() {
       }
     },
   });
-  post('ready', { shim: !!lattice.isShim });
+  post('ready');
 }
 
 async function build(files) {
