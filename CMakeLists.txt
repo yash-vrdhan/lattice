@@ -113,6 +113,7 @@ if(LATTICE_BUILD_TESTS)
         tests/flat_vs_hnsw_test.cpp
         tests/hnsw_test.cpp
         tests/lattice_db_test.cpp
+        tests/persistence_test.cpp
         tests/storage_test.cpp
     )
     target_link_libraries(lattice_tests PRIVATE lattice Catch2::Catch2WithMain)

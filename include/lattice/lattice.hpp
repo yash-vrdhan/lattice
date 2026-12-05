@@ -26,7 +26,8 @@ public:
     Lattice() = default;
 
     Collection& createCollection(const std::string& name,
-                                 std::shared_ptr<DistanceMetric> metric = std::make_shared<CosineSimilarity>());
+                                 std::shared_ptr<DistanceMetric> metric = std::make_shared<CosineSimilarity>(),
+                                 IndexConfig config = {});
 
     Collection& getCollection(const std::string& name);
     const Collection& getCollection(const std::string& name) const;

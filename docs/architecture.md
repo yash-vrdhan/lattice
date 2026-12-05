@@ -166,22 +166,47 @@ public:
 - The Collection turns the metadata filter into a `SlotFilter` and converts
   hits into `SearchResult` (id + metadata copy) only for the k winners.
 - The Collection builds its engine in one factory function from `IndexConfig`;
-  this is where `HnswSearch` plugs in later.
+  `IndexType::Hnsw` builds an `HnswSearch`.
 - Cosine: the Collection normalizes vectors at insert and queries at search
   (zero vectors throw `std::invalid_argument`), so the engine scores with a
   plain dot product and `find()` returns the normalized embedding. Euclidean
   ranks by squared L2 and applies `sqrt` only to the k winners.
-- `FlatSearch` (exact brute force, bounded heap of size k) is the only implementation today. Distance
+- `FlatSearch` (exact brute force, bounded heap of size k) and `HnswSearch` (below) are the implementations. Distance
   kernels (`dot`, `l2sq`, `norm`, `normalize`) live in
   `include/lattice/distance/kernels.hpp` and are written for auto-vectorization.
 
 Why this matters:
 
-- `HNSWSearch` can be introduced without changing the collection API.
+- `HnswSearch` slots in without changing the collection API.
 - More advanced strategies such as IVF or PQ can fit the same contract.
 
 This is a straightforward strategy pattern: the collection uses a search
 strategy, not a hardcoded algorithm.
+
+### `HnswSearch`
+
+Approximate search (Malkov & Yashunin) in `search/hnsw_search.{hpp,cpp}`.
+
+- Parameters (`HnswParams`): `M` (max links on levels >= 1; level 0 allows
+  `2*M`), `ef_construction`, `ef_search`, `seed`, `heuristic` (Algorithm 4
+  neighbour selection with pruned-connection refill vs the M closest).
+- Levels are drawn from `std::mt19937_64(seed)` with `mL = 1/ln(M)`, so the
+  same insertion order always builds the same graph.
+- Cosine and Euclidean only (dot product throws `std::invalid_argument`).
+  Internally everything is a distance (`1 - dot` or squared L2); public scores
+  match `FlatSearch`.
+- Insert-only: `update`/`removeSwap` on the engine, and `Collection::remove` or
+  an embedding-changing `Collection::update`, throw `std::logic_error`.
+  A metadata-only update is allowed (the normalized input must match the stored
+  vector within 1e-6).
+- Single-threaded; `search` uses a mutable visited-set scratch and is not
+  thread-safe. Filters are applied when adding to the result set; the walk
+  still passes through non-matching nodes.
+- Persistence stores no graph: vectors and metadata go through
+  `BinaryStorage`, and `load`/`deserialize`/`importDatabase` rebuild the graph
+  by re-inserting in slot order (deterministic given the seed). Rebuild costs
+  about as much as the original build. The `LATD` database format (version 2)
+  stores each collection's metric and `IndexConfig`; version 1 files load as Flat.
 
 ### `DistanceMetric`
 
@@ -306,7 +331,6 @@ The project should follow these constraints early:
 
 These should not be part of the first implementation milestone:
 
-- HNSW
 - WebAssembly
 - IndexedDB
 - Multithreading

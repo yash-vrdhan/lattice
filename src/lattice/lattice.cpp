@@ -11,7 +11,10 @@ namespace lattice {
 namespace {
 
 constexpr char kDbMagic[4] = {'L', 'A', 'T', 'D'};
-constexpr uint32_t kDbVersion = 1;
+// v1: name, metric, collection bytes.
+// v2: adds the IndexConfig after the metric (index type, M, ef_construction,
+//     ef_search, seed, heuristic). v1 files load as Flat collections.
+constexpr uint32_t kDbVersion = 2;
 
 template <typename T>
 void writeRaw(std::ostream& out, const T& val) {
@@ -47,6 +50,38 @@ std::string readString(std::istream& in) {
     return str;
 }
 
+void writeIndexConfig(std::ostream& out, const IndexConfig& config) {
+    writeRaw(out, static_cast<uint32_t>(config.type));
+    writeRaw(out, static_cast<uint64_t>(config.hnsw.M));
+    writeRaw(out, static_cast<uint64_t>(config.hnsw.ef_construction));
+    writeRaw(out, static_cast<uint64_t>(config.hnsw.ef_search));
+    writeRaw(out, static_cast<uint64_t>(config.hnsw.seed));
+    writeRaw(out, static_cast<uint8_t>(config.hnsw.heuristic ? 1 : 0));
+}
+
+IndexConfig readIndexConfig(std::istream& in) {
+    IndexConfig config;
+    uint32_t type = 0;
+    uint64_t m = 0, ef_c = 0, ef_s = 0, seed = 0;
+    uint8_t heuristic = 0;
+    readRaw(in, type);
+    readRaw(in, m);
+    readRaw(in, ef_c);
+    readRaw(in, ef_s);
+    readRaw(in, seed);
+    readRaw(in, heuristic);
+    if (type > static_cast<uint32_t>(IndexType::Hnsw)) {
+        throw std::runtime_error("unknown index type: " + std::to_string(type));
+    }
+    config.type = static_cast<IndexType>(type);
+    config.hnsw.M = static_cast<std::size_t>(m);
+    config.hnsw.ef_construction = static_cast<std::size_t>(ef_c);
+    config.hnsw.ef_search = static_cast<std::size_t>(ef_s);
+    config.hnsw.seed = seed;
+    config.hnsw.heuristic = heuristic != 0;
+    return config;
+}
+
 std::shared_ptr<DistanceMetric> createMetricFromType(MetricType type) {
     switch (type) {
         case MetricType::Cosine:
@@ -62,7 +97,8 @@ std::shared_ptr<DistanceMetric> createMetricFromType(MetricType type) {
 }  // namespace
 
 Collection& Lattice::createCollection(const std::string& name,
-                                      std::shared_ptr<DistanceMetric> metric) {
+                                      std::shared_ptr<DistanceMetric> metric,
+                                      IndexConfig config) {
     if (name.empty()) {
         throw std::invalid_argument("collection name cannot be empty");
     }
@@ -71,7 +107,7 @@ Collection& Lattice::createCollection(const std::string& name,
         throw std::invalid_argument("collection already exists: " + name);
     }
 
-    auto [it, inserted] = collections_.emplace(name, Collection(std::move(metric)));
+    auto [it, inserted] = collections_.emplace(name, Collection(std::move(metric), config));
     return it->second;
 }
 
@@ -126,6 +162,7 @@ std::vector<uint8_t> Lattice::exportDatabase() const {
 
         auto metric_type = static_cast<uint32_t>(col.metric().type());
         writeRaw(out, metric_type);
+        writeIndexConfig(out, col.indexConfig());
 
         auto col_bytes = col.serialize(storage);
         auto col_len = static_cast<uint32_t>(col_bytes.size());
@@ -156,7 +193,7 @@ void Lattice::importDatabase(const uint8_t* data, std::size_t size) {
 
     uint32_t version = 0;
     readRaw(in, version);
-    if (version != kDbVersion) {
+    if (version != 1 && version != kDbVersion) {
         throw std::runtime_error("unsupported database version: " + std::to_string(version));
     }
 
@@ -173,6 +210,11 @@ void Lattice::importDatabase(const uint8_t* data, std::size_t size) {
         readRaw(in, metric_val);
         auto metric = createMetricFromType(static_cast<MetricType>(metric_val));
 
+        IndexConfig config;  // v1 files carry no index config: Flat
+        if (version >= 2) {
+            config = readIndexConfig(in);
+        }
+
         uint32_t col_len = 0;
         readRaw(in, col_len);
 
@@ -184,7 +226,7 @@ void Lattice::importDatabase(const uint8_t* data, std::size_t size) {
             }
         }
 
-        Collection col(metric);
+        Collection col(metric, config);
         if (col_len > 0) {
             col.deserialize(storage, col_bytes);
         }

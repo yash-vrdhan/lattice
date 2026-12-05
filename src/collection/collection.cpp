@@ -262,8 +262,16 @@ void Collection::adopt(std::vector<Document> docs, const char* what) {
 
     for (auto& doc : docs) {
         const std::size_t slot = ids.size();
-        normalizeForCosine(metric_->type(), doc.embedding.data(), doc.embedding.size(),
-                           "stored document embedding");
+        // Stored cosine vectors are already unit length. Re-normalizing them
+        // would drift by an ulp per save/load cycle, so only rescale vectors
+        // that are not (e.g. files written by another tool).
+        if (metric_->type() == MetricType::Cosine) {
+            const float len = kernels::norm(doc.embedding.data(), doc.embedding.size());
+            if (len == 0.0F || std::fabs(len - 1.0F) > 1e-5F) {
+                normalizeForCosine(MetricType::Cosine, doc.embedding.data(), doc.embedding.size(),
+                                   "stored document embedding");
+            }
+        }
         engine->add(slot, doc.embedding.data(), doc.embedding.size());
         slot_of.emplace(doc.id, slot);
         ids.push_back(std::move(doc.id));
