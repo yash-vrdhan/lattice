@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lattice: in-browser vector search</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lattice</h1>
+    <p class="sub">Vector search in your browser: Flat vs HNSW, compiled to WebAssembly.</p>
+  </header>
+
+  <p class="privacy">The embedding model (~23 MB) downloads once from a CDN and is cached by your browser. After that, no document text leaves your device: chunking, embedding and search all run locally.</p>
+
+  <section id="status-box" aria-live="polite">
+    <div id="status">Starting…</div>
+    <progress id="progress" max="1" value="0" hidden></progress>
+  </section>
+
+  <section class="card">
+    <h2>Corpus</h2>
+    <p class="muted">Built in: a few Aesop's fables (public domain) and Lattice's own architecture doc. Add your own <code>.md</code> / <code>.txt</code> files; they are read locally and never uploaded.</p>
+    <div class="row">
+      <label class="btn">Add files…<input id="files" type="file" accept=".md,.txt,text/plain,text/markdown" multiple hidden></label>
+      <button id="reset" type="button">Reset to sample</button>
+      <button id="save" type="button" disabled>Save index</button>
+      <button id="load" type="button" disabled>Load index</button>
+    </div>
+    <div id="drop" class="drop">Drop .md / .txt files here</div>
+    <dl id="stats" class="stats" hidden>
+      <div><dt>Chunks</dt><dd id="s-chunks">-</dd></div>
+      <div><dt>Embed</dt><dd id="s-embed">-</dd></div>
+      <div><dt>Flat build</dt><dd id="s-flat">-</dd></div>
+      <div><dt>HNSW build</dt><dd id="s-hnsw">-</dd></div>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Search</h2>
+    <form id="form" class="row">
+      <input id="q" type="search" placeholder="e.g. why is slow and steady better?" autocomplete="off" disabled>
+      <button id="go" type="submit" disabled>Search</button>
+    </form>
+    <div class="row opts">
+      <fieldset class="seg" aria-label="Index">
+        <label><input type="radio" name="mode" value="flat">Flat</label>
+        <label><input type="radio" name="mode" value="hnsw">HNSW</label>
+        <label><input type="radio" name="mode" value="compare" checked>Compare</label>
+      </fieldset>
+      <label class="ef">efSearch <output id="ef-out">50</output>
+        <input id="ef" type="range" min="10" max="400" step="10" value="50">
+      </label>
+    </div>
+    <div id="timing" class="timing" hidden></div>
+    <div id="results"></div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
