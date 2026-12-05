@@ -12,6 +12,8 @@
 #include <lattice/distance/distance_metric.hpp>
 #include <lattice/document.hpp>
 #include <lattice/search/flat_search.hpp>
+#include <lattice/search/hnsw_search.hpp>
+#include <lattice/search/index_config.hpp>
 #include <lattice/search/search_engine.hpp>
 #include <lattice/search/search_result.hpp>
 
@@ -19,21 +21,6 @@ namespace lattice {
 
 class StorageEngine;
 class BinaryStorage;
-
-enum class IndexType { Flat, Hnsw };
-
-struct HnswParams {
-    std::size_t M = 16;  // M0 = 2*M
-    std::size_t ef_construction = 200;
-    std::size_t ef_search = 50;
-    std::uint64_t seed = 42;
-    bool heuristic = true;
-};
-
-struct IndexConfig {
-    IndexType type = IndexType::Flat;
-    HnswParams hnsw{};
-};
 
 class Collection {
 public:
@@ -65,7 +52,8 @@ public:
     std::optional<std::size_t> dimension() const noexcept;
     const DistanceMetric& metric() const noexcept;
 
-    void setEfSearch(std::size_t ef);  // no-op for Flat
+    // Sets the HNSW query-time ef (also recorded in indexConfig()); no-op for Flat.
+    void setEfSearch(std::size_t ef);
     const IndexConfig& indexConfig() const noexcept { return config_; }
 
 private:

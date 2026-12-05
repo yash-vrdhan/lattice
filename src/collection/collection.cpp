@@ -1,5 +1,6 @@
 #include <lattice/collection.hpp>
 
+#include <cmath>
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
@@ -12,14 +13,13 @@ namespace lattice {
 
 namespace {
 
-// The single place engines are constructed from an IndexConfig. HnswSearch
-// will be added here.
+// The single place engines are constructed from an IndexConfig.
 std::unique_ptr<SearchEngine> makeEngine(const IndexConfig& config, MetricType metric) {
     switch (config.type) {
         case IndexType::Flat:
             return std::make_unique<FlatSearch>(metric);
         case IndexType::Hnsw:
-            throw std::invalid_argument("HNSW not available yet");
+            return std::make_unique<HnswSearch>(metric, config.hnsw);
     }
     throw std::invalid_argument("unknown index type");
 }
@@ -93,11 +93,28 @@ void Collection::update(Document document) {
     const std::size_t slot = it->second;
     normalizeForCosine(metric_->type(), document.embedding.data(), document.embedding.size(),
                        "document embedding");
+    if (config_.type == IndexType::Hnsw) {
+        // The graph cannot change an indexed vector. A metadata-only update is
+        // allowed: the (normalized) input must equal the stored vector within
+        // a small absolute tolerance, which absorbs re-normalization rounding.
+        constexpr float kTolerance = 1e-6F;
+        const float* stored = engine_->vector(slot);
+        for (std::size_t i = 0; i < document.embedding.size(); ++i) {
+            if (std::fabs(stored[i] - document.embedding[i]) > kTolerance) {
+                throw std::logic_error("HNSW index is insert-only: update cannot change the embedding");
+            }
+        }
+        metadata_[slot] = std::move(document.metadata);
+        return;
+    }
     engine_->update(slot, document.embedding.data(), document.embedding.size());
     metadata_[slot] = std::move(document.metadata);
 }
 
 bool Collection::remove(const std::string& id) {
+    if (config_.type == IndexType::Hnsw) {
+        throw std::logic_error("HNSW index is insert-only: remove is not supported");
+    }
     const auto it = slot_of_.find(id);
     if (it == slot_of_.end()) {
         return false;
@@ -245,8 +262,16 @@ void Collection::adopt(std::vector<Document> docs, const char* what) {
 
     for (auto& doc : docs) {
         const std::size_t slot = ids.size();
-        normalizeForCosine(metric_->type(), doc.embedding.data(), doc.embedding.size(),
-                           "stored document embedding");
+        // Stored cosine vectors are already unit length. Re-normalizing them
+        // would drift by an ulp per save/load cycle, so only rescale vectors
+        // that are not (e.g. files written by another tool).
+        if (metric_->type() == MetricType::Cosine) {
+            const float len = kernels::norm(doc.embedding.data(), doc.embedding.size());
+            if (len == 0.0F || std::fabs(len - 1.0F) > 1e-5F) {
+                normalizeForCosine(MetricType::Cosine, doc.embedding.data(), doc.embedding.size(),
+                                   "stored document embedding");
+            }
+        }
         engine->add(slot, doc.embedding.data(), doc.embedding.size());
         slot_of.emplace(doc.id, slot);
         ids.push_back(std::move(doc.id));
@@ -271,7 +296,11 @@ const DistanceMetric& Collection::metric() const noexcept {
 }
 
 void Collection::setEfSearch(std::size_t ef) {
-    config_.hnsw.ef_search = ef;  // no engine consumes it yet (Flat ignores it)
+    if (config_.type != IndexType::Hnsw) {
+        return;
+    }
+    static_cast<HnswSearch&>(*engine_).setEfSearch(ef);
+    config_.hnsw.ef_search = ef;
 }
 
 void Collection::validateDocument(const Document& document) const {

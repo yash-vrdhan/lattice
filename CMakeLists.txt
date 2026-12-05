@@ -53,6 +53,7 @@ add_library(lattice
     src/distance/euclidean_distance.cpp
     src/lattice/lattice.cpp
     src/search/flat_search.cpp
+    src/search/hnsw_search.cpp
     src/storage/binary_storage.cpp
     src/storage/memory_storage.cpp
 )
@@ -109,7 +110,10 @@ if(LATTICE_BUILD_TESTS)
         tests/distance_test.cpp
         tests/filter_test.cpp
         tests/flat_search_test.cpp
+        tests/flat_vs_hnsw_test.cpp
+        tests/hnsw_test.cpp
         tests/lattice_db_test.cpp
+        tests/persistence_test.cpp
         tests/storage_test.cpp
     )
     target_link_libraries(lattice_tests PRIVATE lattice Catch2::Catch2WithMain)
